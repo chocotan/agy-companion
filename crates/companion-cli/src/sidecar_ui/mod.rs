@@ -153,6 +153,12 @@ fn save_settings_affects_catalog(settings: &SaveSettingsArgs) -> bool {
         || settings.providers.as_ref().is_some_and(|p| {
             p.gemini.is_some()
                 || p.codex.is_some()
+                || p.openai_responses.as_ref().is_some_and(|o| {
+                    o.api_key.is_some()
+                        || o.base_url.is_some()
+                        || o.enabled_models.is_some()
+                        || o.thinking_level.is_some()
+                })
                 || p.ollama.is_some()
                 || p.ollama_local.is_some()
                 || p.openrouter.as_ref().is_some_and(|o| {

@@ -12,8 +12,9 @@ use companion_core::ollama_quota::OllamaQuotaStore;
 use companion_core::openrouter_quota::OpenRouterQuotaStore;
 use companion_core::{
     ApiKey, AuthStore, Config, CoreError, GeminiCredentials, OllamaCredentials,
-    OpenRouterCredentials, SecretString, SessionUsage, UsageRange, UsageSummary, WakeDetector,
-    validate_openrouter_api_key, validate_trimmed_ascii_field, validate_upstream_url,
+    OpenAiResponsesCredentials, OpenRouterCredentials, SecretString, SessionUsage, UsageRange,
+    UsageSummary, WakeDetector, validate_openrouter_api_key, validate_trimmed_ascii_field,
+    validate_upstream_url,
 };
 use companion_providers::{
     CodexAuth, CodexProvider, DEFAULT_LOCAL_OLLAMA_CATALOG_TTL,
@@ -208,15 +209,7 @@ impl CompanionUiServer {
     ) -> Result<SettingsSnapshot, String> {
         let loaded = self.load_config_and_auth_blocking().await?;
         Ok(self
-            .build_snapshot_with_session(
-                &loaded.cfg,
-                loaded.gemini_creds.as_ref(),
-                Some(&loaded.codex_auth),
-                loaded.ollama_creds.as_ref(),
-                loaded.openrouter_creds.as_ref(),
-                None,
-                conversation_id,
-            )
+            .build_snapshot_with_session(&loaded, None, conversation_id)
             .await)
     }
 
@@ -243,6 +236,7 @@ impl CompanionUiServer {
             gemini_api_key,
             ollama_api_key,
             openrouter_api_key,
+            openai_responses_api_key,
             has_config_changes,
         } = args.into_config_and_auth_patches()?;
 
@@ -280,6 +274,7 @@ impl CompanionUiServer {
                     .map_err(|err| err.to_string())?;
                 let prev_ollama_base_url = cfg.providers.ollama.base_url.clone();
                 let prev_openrouter_base_url = cfg.providers.openrouter.base_url.clone();
+                let prev_openai_base_url = cfg.providers.openai_responses.base_url.clone();
                 cfg.apply_patch(config_patch)
                     .map_err(|err| err.to_string())?;
                 let ollama_base_url_changed = cfg.providers.ollama.base_url != prev_ollama_base_url;
@@ -310,10 +305,33 @@ impl CompanionUiServer {
                     None
                 };
 
+                // Bind a replacement only to the validated, normalized endpoint in this patch.
+                let openai_base_url = &cfg.providers.openai_responses.base_url;
+                let prev_openai = match auth_store.load_openai_responses() {
+                    Ok(creds) => creds,
+                    // Explicit replacement or clear can recover a malformed file, not an I/O failure.
+                    Err(CoreError::ParseAuth { .. }
+                        | CoreError::InvalidAuthCredentials { .. }
+                        | CoreError::InvalidBaseUrl { .. }) if openai_responses_api_key.is_some() => None,
+                    Err(err) => return Err(err.to_string()),
+                };
+                let openai_key_op = match openai_responses_api_key {
+                    Some(ApiKeyPatch::Set(raw)) => Some(Some(
+                        OpenAiResponsesCredentials::parse(&raw, openai_base_url)
+                            .map_err(|err| err.to_string())?,
+                    )),
+                    Some(ApiKeyPatch::Clear) => Some(None),
+                    None if prev_openai.is_some() && *openai_base_url != prev_openai_base_url => {
+                        return Err("Re-enter or clear the OpenAI Responses API key when changing the base URL".to_string());
+                    }
+                    None => None,
+                };
+
                 let prev_gemini_for_rollback: Option<Option<GeminiCredentials>> = if gemini_key_op
                     .is_some()
                     && (ollama_key_op.is_some()
                         || openrouter_key_op.is_some()
+                        || openai_key_op.is_some()
                         || has_config_changes
                         || migrated)
                 {
@@ -402,12 +420,28 @@ impl CompanionUiServer {
                     None => existing_openrouter.flatten(),
                 };
 
-                if (has_config_changes || migrated)
-                    && let Err(err) = cfg.save_secure(&config_path)
-                {
+                let write_openai = |creds: Option<&OpenAiResponsesCredentials>| match creds {
+                    Some(creds) => auth_store.save_openai_responses(creds),
+                    None => auth_store.clear_openai_responses(),
+                };
+                let restore_prior_keys = || {
                     restore_gemini_creds(auth_store.as_ref(), prev_gemini_for_rollback);
                     restore_ollama_creds(auth_store.as_ref(), prev_ollama_loaded);
                     restore_openrouter_creds(auth_store.as_ref(), prev_openrouter_loaded);
+                };
+                if let Some(creds) = &openai_key_op
+                    && let Err(err) = write_openai(creds.as_ref())
+                {
+                    restore_prior_keys();
+                    return Err(err.to_string());
+                }
+                if (has_config_changes || migrated)
+                    && let Err(err) = cfg.save_secure(&config_path)
+                {
+                    restore_prior_keys();
+                    if openai_key_op.is_some() && write_openai(prev_openai.as_ref()).is_err() {
+                        return Err("Could not save settings or restore the previous OpenAI Responses API key".to_string());
+                    }
                     return Err(err.to_string());
                 }
 
@@ -446,6 +480,7 @@ impl CompanionUiServer {
                         codex_auth,
                         ollama_creds,
                         openrouter_creds,
+                        openai_responses_creds: openai_key_op.unwrap_or(prev_openai),
                     },
                     ollama_endpoint_changed,
                     openrouter_endpoint_changed,
@@ -482,15 +517,7 @@ impl CompanionUiServer {
                 .unwrap_or_else(|e| e.into_inner()) = None;
         }
         Ok(self
-            .build_snapshot_with_session(
-                &loaded.cfg,
-                loaded.gemini_creds.as_ref(),
-                Some(&loaded.codex_auth),
-                loaded.ollama_creds.as_ref(),
-                loaded.openrouter_creds.as_ref(),
-                None,
-                conversation_id,
-            )
+            .build_snapshot_with_session(&loaded, None, conversation_id)
             .await)
     }
 
@@ -501,9 +528,9 @@ impl CompanionUiServer {
         let LoadedConfigAndAuth {
             cfg,
             gemini_creds,
-            codex_auth: _codex_creds,
             ollama_creds,
             openrouter_creds,
+            ..
         } = self.load_config_and_auth_blocking().await?;
 
         match provider {
@@ -1104,70 +1131,33 @@ impl CompanionUiServer {
         // Hard invariant: Sidecar UI NEVER follows RC symlinks.
         opts.follow_rc_symlink = false;
         let hybrid_override = self.options.hybrid_active_override;
-        struct LauncherIntegrationOutcome {
-            cfg: Config,
-            gemini_creds: Option<GeminiCredentials>,
-            codex_auth: LoadedCodexAuth,
-            ollama_creds: Option<OllamaCredentials>,
-            openrouter_creds: Option<OpenRouterCredentials>,
-            status: companion_core::integration::IntegrationStatus,
-        }
-        let outcome = tokio::task::spawn_blocking(
-            move || -> Result<LauncherIntegrationOutcome, CoreError> {
-                // Fail closed on corrupt/symlinked config on ALL platforms (including Windows where
-                // enable_and_persist / disable_and_persist return Unsupported before reading config).
-                let _ = Config::load_or_default(&config_path)?;
-                let gemini_creds = auth_store.load_gemini()?;
-                let codex_auth = LoadedCodexAuth::load(auth_store.as_ref())?;
-                let ollama_creds = auth_store.load_ollama()?;
-                let openrouter_creds = auth_store.load_openrouter()?;
-                let status = if enabled {
-                    companion_core::integration::enable_and_persist_with_hybrid_active(
-                        &config_path,
-                        &opts,
-                        hybrid_override,
-                    )?
-                } else {
-                    companion_core::integration::disable_and_persist_with_hybrid_active(
-                        &config_path,
-                        &opts,
-                        hybrid_override,
-                    )?
-                };
-                let updated_cfg = Config::load_or_default(&config_path)?;
-                Ok(LauncherIntegrationOutcome {
-                    cfg: updated_cfg,
-                    gemini_creds,
-                    codex_auth,
-                    ollama_creds,
-                    openrouter_creds,
-                    status,
-                })
-            },
-        )
+        let outcome = tokio::task::spawn_blocking(move || {
+            // Fail closed before changing launcher state, including on unsupported platforms.
+            let mut loaded = LoadedConfigAndAuth::load(&config_path, auth_store.as_ref())?;
+            let status = if enabled {
+                companion_core::integration::enable_and_persist_with_hybrid_active(
+                    &config_path,
+                    &opts,
+                    hybrid_override,
+                )?
+            } else {
+                companion_core::integration::disable_and_persist_with_hybrid_active(
+                    &config_path,
+                    &opts,
+                    hybrid_override,
+                )?
+            };
+            loaded.cfg = Config::load_or_default(&config_path)?;
+            Ok::<_, CoreError>((loaded, status))
+        })
         .await
         .map_err(|err| format!("set_launcher_integration task failed: {err}"))?;
         drop(config_guard);
         drop(integration_guard);
 
-        let LauncherIntegrationOutcome {
-            cfg,
-            gemini_creds,
-            codex_auth,
-            ollama_creds,
-            openrouter_creds,
-            status,
-        } = outcome.map_err(|err| err.to_string())?;
+        let (loaded, status) = outcome.map_err(|err| err.to_string())?;
         Ok(self
-            .build_snapshot_with_session(
-                &cfg,
-                gemini_creds.as_ref(),
-                Some(&codex_auth),
-                ollama_creds.as_ref(),
-                openrouter_creds.as_ref(),
-                Some(status),
-                conversation_id,
-            )
+            .build_snapshot_with_session(&loaded, Some(status), conversation_id)
             .await)
     }
 

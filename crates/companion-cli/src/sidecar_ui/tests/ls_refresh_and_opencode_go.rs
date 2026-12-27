@@ -201,6 +201,7 @@ async fn sidecar_ui_macos_force_refreshes_ls_catalog_on_catalog_mutations_and_sk
         r#"{"providers":{"gemini":{"default_model":"gemini-4-neon"}}}"#,
         r#"{"account_plan":"personal"}"#,
         r#"{"providers":{"openrouter":{"enabled_models":["anthropic/claude-sonnet-4.6"]}}}"#,
+        r#"{"providers":{"openai_responses":{"enabled_models":["team/model"]}}}"#,
     ]
     .into_iter()
     .enumerate()
@@ -244,7 +245,7 @@ async fn sidecar_ui_macos_force_refreshes_ls_catalog_on_catalog_mutations_and_sk
             "non-catalog save must omit ls_catalog_refreshed: {payload}"
         );
     }
-    assert_eq!(ls_refresh_hits.load(Ordering::SeqCst), 3);
+    assert_eq!(ls_refresh_hits.load(Ordering::SeqCst), 4);
 
     // 4. complete_codex_login and disconnect_codex trigger LS refresh and set ls_catalog_refreshed=true.
     let start_json: serde_json::Value = client
@@ -286,7 +287,7 @@ async fn sidecar_ui_macos_force_refreshes_ls_catalog_on_catalog_mutations_and_sk
             .and_then(|v| v.as_bool()),
         Some(true)
     );
-    assert_eq!(ls_refresh_hits.load(Ordering::SeqCst), 4);
+    assert_eq!(ls_refresh_hits.load(Ordering::SeqCst), 5);
 
     let disconnect_resp = client
         .post(format!("http://{ui_addr}/_api/disconnect_codex"))
@@ -304,10 +305,10 @@ async fn sidecar_ui_macos_force_refreshes_ls_catalog_on_catalog_mutations_and_sk
             .and_then(|v| v.as_bool()),
         Some(true)
     );
-    assert_eq!(ls_refresh_hits.load(Ordering::SeqCst), 5);
+    assert_eq!(ls_refresh_hits.load(Ordering::SeqCst), 6);
 
     let bodies = ls_refresh_bodies.lock().await;
-    assert_eq!(bodies.len(), 5);
+    assert_eq!(bodies.len(), 6);
     assert!(bodies.iter().all(|b| b == r#"{"forceRefresh":true}"#));
 
     let _ = shutdown_tx.send(true);

@@ -288,6 +288,7 @@ function resolveOllamaLocalContextWindow(upstream: string): number {
 const ROUTING_WIRE_PREFIXES: ReadonlyArray<readonly [string, string]> = [
   ["gemini--", "gemini"],
   ["codex--", "openai-codex"],
+  ["openai--", "openai-responses"],
   ["ollama--", "ollama"],
   ["olocal--", "ollama-local"],
   ["or--", "openrouter"],
@@ -337,11 +338,11 @@ function decodeCanonicalBody(rest: string): string | null {
   return decoded.length > 0 ? decoded : null;
 }
 
-function unwrapRoutingSlug(modelId: string): {
+function unwrapRoutingSlug(modelId: string, preserveCase = false): {
   providerFromSlug: string | null;
   upstream: string;
 } {
-  let norm = modelId.trim().toLowerCase();
+  let norm = preserveCase ? modelId.trim() : modelId.trim().toLowerCase();
   while (true) {
     const next = norm.replace(/^(?:gemini-api:\/\/|companion\/|models\/)\/*/, "");
     if (next === norm) break;
@@ -383,7 +384,8 @@ function resolveModelContext(
   const normProvider = provider?.trim().toLowerCase() ?? "";
   const effectiveProvider = normProvider || providerFromSlug || "";
   const isOllamaLocal = effectiveProvider === "ollama-local";
-  const legacyOcgo = isOllamaLocal ? null : openCodeGoUpstreamId(slugUpstream);
+  const legacyOcgo = isOllamaLocal || effectiveProvider === "openai-responses"
+    ? null : openCodeGoUpstreamId(slugUpstream);
   const isOpenCodeGo =
     !isOllamaLocal && (effectiveProvider === "opencode-go" || legacyOcgo !== null);
   return {
@@ -433,6 +435,10 @@ export function getModelListPrice(modelId: string, provider?: string): ModelList
     provider,
   );
   if (!upstream) return null;
+  if (effectiveProvider === "openai-responses") {
+    // User IDs are literal: no placeholder remapping, inferred variants or live router rates.
+    return Object.hasOwn(MODEL_LIST_PRICES, upstream) ? MODEL_LIST_PRICES[upstream] : null;
+  }
   if (isOllamaLocal) {
     return {
       inputPerM: 0,
@@ -794,6 +800,11 @@ export function formatModelLabel(
     modelId,
     provider,
   );
+  if (effectiveProvider === "openai-responses") {
+    const label = stripPickerProviderSuffix(displayName ?? "") || stripPickerProviderSuffix(modelId);
+    const slug = unwrapRoutingSlug(label, true);
+    return slug.providerFromSlug === effectiveProvider ? slug.upstream : label || "Unknown model";
+  }
   if (isOllamaLocal) {
     const cleanDisplay = stripPickerProviderSuffix(displayName ?? "");
     if (cleanDisplay) return cleanDisplay;
@@ -852,6 +863,7 @@ export function formatProviderBadge(provider: string, source: string | null): st
   if (p === "gemini" && s === "direct") return "AI Studio (Direct)";
   if (p === "gemini") return "AI Studio";
   if (p === "openai-codex" || p === "codex") return "OpenAI Codex";
+  if (p === "openai-responses") return "OpenAI Responses";
   if (p === "ollama") return "Ollama";
   if (p === "ollama-local") return "Ollama Local";
   if (p === "openrouter") return "OpenRouter";
@@ -878,6 +890,7 @@ export function formatProviderFullName(provider: string, source?: string | null)
   if (p === "gemini" && s === "direct") return "Google AI Studio (Direct)";
   if (p === "gemini") return "Google AI Studio";
   if (p === "openai-codex" || p === "codex") return "OpenAI Codex";
+  if (p === "openai-responses") return "OpenAI Responses";
   if (p === "ollama") return "Ollama Cloud";
   if (p === "ollama-local") return "Ollama Local";
   if (p === "openrouter") return "OpenRouter";

@@ -82,7 +82,9 @@ body {
 }
 
 button,
-input {
+input,
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -1832,6 +1834,14 @@ input {
   font-size: 0.78125rem;
   min-width: 0;
   transition: border-color 0.12s;
+}
+
+textarea.inp {
+  height: auto;
+  min-height: 3.5rem;
+  padding-block: 6px;
+  resize: vertical;
+  display: block;
 }
 
 .inp::placeholder {

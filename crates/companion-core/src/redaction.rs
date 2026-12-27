@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+use crate::auth::OpenAiResponsesCredentials;
 use crate::config::{
     CloudCodeConfig, DEFAULT_CODEX_BASE_URL, DEFAULT_OLLAMA_BASE_URL, DEFAULT_OPENROUTER_BASE_URL,
-    DEFAULT_TIMEOUT_SECS, ProxyConfig,
+    DEFAULT_TIMEOUT_SECS, OpenAiResponsesConfig, OpenAiThinkingLevel, ProxyConfig,
 };
 use crate::models::{
     DEFAULT_CODEX_MODEL, DEFAULT_OLLAMA_LOCAL_BASE_URL, DEFAULT_OLLAMA_MODEL,
@@ -47,6 +48,41 @@ impl Default for RedactedCodexConfig {
             plan_type: None,
             expires_at_ms: None,
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedactedOpenAiResponsesConfig {
+    pub base_url: String,
+    pub enabled_models: Vec<String>,
+    pub thinking_level: OpenAiThinkingLevel,
+    pub timeout_secs: u64,
+    pub api_key_configured: bool,
+    pub api_key_hint: Option<String>,
+}
+
+impl From<&OpenAiResponsesConfig> for RedactedOpenAiResponsesConfig {
+    fn from(config: &OpenAiResponsesConfig) -> Self {
+        Self {
+            base_url: config.base_url.clone(),
+            enabled_models: config.enabled_models.clone(),
+            thinking_level: config.thinking_level,
+            timeout_secs: config.timeout_secs,
+            api_key_configured: false,
+            api_key_hint: None,
+        }
+    }
+}
+
+impl Default for RedactedOpenAiResponsesConfig {
+    fn default() -> Self {
+        Self::from(&OpenAiResponsesConfig::default())
+    }
+}
+
+impl RedactedOpenAiResponsesConfig {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
     }
 }
 
@@ -163,6 +199,11 @@ pub struct RedactedProvidersConfig {
     pub gemini: RedactedGeminiConfig,
     #[serde(default)]
     pub codex: RedactedCodexConfig,
+    #[serde(
+        default,
+        skip_serializing_if = "RedactedOpenAiResponsesConfig::is_default"
+    )]
+    pub openai_responses: RedactedOpenAiResponsesConfig,
     #[serde(default)]
     pub ollama: RedactedOllamaConfig,
     #[serde(default, skip_serializing_if = "RedactedOllamaLocalConfig::is_default")]
@@ -183,6 +224,20 @@ pub struct RedactedConfig {
     pub launcher_auto_start: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_for_updates: Option<bool>,
+}
+
+impl RedactedConfig {
+    pub fn with_openai_responses_auth(
+        mut self,
+        creds: Option<&OpenAiResponsesCredentials>,
+    ) -> Self {
+        let provider = &mut self.providers.openai_responses;
+        provider.api_key_hint = creds
+            .filter(|key| key.matches_base_url(&provider.base_url))
+            .and_then(OpenAiResponsesCredentials::api_key_hint);
+        provider.api_key_configured = provider.api_key_hint.is_some();
+        self
+    }
 }
 
 pub fn mask_api_key(key: &str) -> String {

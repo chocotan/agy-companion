@@ -1899,6 +1899,55 @@ async fn doctor_checks_openrouter_auth_absent_valid_multi_provider_corrupt_and_u
 }
 
 #[tokio::test]
+async fn doctor_reports_only_matching_openai_responses_credentials() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("config.json");
+    let mut config = Config::default();
+    let store = FileAuthStore::for_config_path(&path).unwrap();
+    store
+        .save_openai_responses(
+            &companion_core::OpenAiResponsesCredentials::parse(
+                "synthetic-responses-key",
+                &config.providers.openai_responses.base_url,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let (port, handle) = spawn_mock_health_router(healthy_router()).await;
+    for matching in [true, false] {
+        if !matching {
+            config.providers.openai_responses.base_url = "https://example.com/v1".into();
+        }
+        config.save_secure(&path).unwrap();
+        let report = run_doctor(
+            DoctorOptions {
+                config_override: Some(path.clone()),
+                port_override: Some(port),
+                ..Default::default()
+            },
+            DoctorEnv::from_raw_values(None, None),
+        )
+        .await
+        .unwrap();
+        let check = |name: &str| report.checks.iter().find(|c| c.name == name).unwrap();
+        assert_eq!(
+            check("auth_openai_responses").status == CheckStatus::Pass,
+            matching
+        );
+        assert_eq!(
+            check("provider_auth").message.contains("OpenAI Responses"),
+            matching
+        );
+        assert!(
+            !format_doctor_json(&report)
+                .unwrap()
+                .contains("synthetic-responses-key")
+        );
+    }
+    handle.abort();
+}
+
+#[tokio::test]
 async fn doctor_checks_opencode_go_auth_and_lists_provider() {
     use companion_core::OpenCodeGoCredentials;
 

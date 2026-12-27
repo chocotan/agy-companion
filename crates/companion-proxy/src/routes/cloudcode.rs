@@ -10,8 +10,8 @@ use companion_providers::parse_retry_after_ms;
 use http::{HeaderMap, Method, StatusCode, header};
 
 use crate::cloudcode::{
-    CloudCodeError, is_cloudcode_path, is_uncompressed_content_encoding,
-    merge_available_models_with_ollama_local, validate_cloudcode_path,
+    CloudCodeError, is_cloudcode_path, is_uncompressed_content_encoding, merge_picker_models,
+    validate_cloudcode_path,
 };
 use crate::{ProxyState, TelemetryProvider};
 
@@ -85,7 +85,8 @@ fn unix_timestamp_ms() -> u64 {
 
 /// Companion models to inject into Antigravity's picker, per provider (empty when a provider
 /// is not ready).
-struct PickerInputs {
+struct PickerInputs<'a> {
+    openai_responses: Option<&'a companion_core::OpenAiResponsesConfig>,
     gemini: Vec<String>,
     codex: Vec<String>,
     ollama: Vec<String>,
@@ -94,8 +95,8 @@ struct PickerInputs {
     opencode_go: Vec<String>,
 }
 
-impl PickerInputs {
-    async fn from_active(active: &crate::ActiveProvider) -> Self {
+impl<'a> PickerInputs<'a> {
+    async fn from_active(active: &'a crate::ActiveProvider) -> Self {
         let gemini_ready = active.has_configured_api_key && !active.enabled_models.is_empty();
         let codex_ready = active.codex_authenticated && !active.codex_enabled_models.is_empty();
         let ollama_ready = active.ollama_authenticated && !active.ollama_enabled_models.is_empty();
@@ -123,6 +124,7 @@ impl PickerInputs {
             if ready { models.to_vec() } else { Vec::new() }
         };
         Self {
+            openai_responses: active.configured_openai_responses().await,
             gemini: pick(gemini_ready, &active.enabled_models),
             codex: pick(codex_ready, &active.codex_enabled_models),
             ollama: pick(ollama_ready, &active.ollama_enabled_models),
@@ -134,6 +136,7 @@ impl PickerInputs {
 
     fn is_empty(&self) -> bool {
         self.gemini.is_empty()
+            && self.openai_responses.is_none()
             && self.codex.is_empty()
             && self.ollama.is_empty()
             && self.ollama_local.is_empty()
@@ -154,7 +157,7 @@ impl PickerInputs {
             companion_core::LocalOllamaModelInfo,
         >,
     ) -> Result<Vec<u8>, serde_json::Error> {
-        merge_available_models_with_ollama_local(
+        merge_picker_models(
             upstream_body,
             &self.gemini,
             &active.default_model,
@@ -168,6 +171,7 @@ impl PickerInputs {
             &self.ollama_local,
             ollama_local_metadata,
             active.ollama_local_num_ctx,
+            self.openai_responses,
         )
     }
 }

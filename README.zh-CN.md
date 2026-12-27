@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>轻量、纯本地的 Rust 插件，给 Google Antigravity（<code>agy</code>）装上外挂：模型更多、额度更耐造、用量实时可见。</strong><br />
-  直接在 Antigravity 原生模型选择器里接入你已有的 <strong>ChatGPT</strong>（OpenAI Codex）、<strong>Ollama Cloud</strong>、<strong>本地 Ollama</strong>、<strong>OpenRouter</strong>、<strong>OpenCode Go</strong> 和 <strong>Gemini API</strong>，和内置模型混用、随时切换；用 <code>/lead-worker</code> 配合只读 MCP（<code>provider_status</code>）先查额度再派活，把写代码、跑测试分给高性价比 Worker，把主力高阶额度留给关键任务；不管接没接外部账号，上下文占用、Prompt 缓存命中、剩余额度和费用都能实时看清。
+  直接在 Antigravity 原生模型选择器里接入你已有的 <strong>ChatGPT</strong>（OpenAI Codex）、<strong>OpenAI Responses</strong>、<strong>Ollama Cloud</strong>、<strong>本地 Ollama</strong>、<strong>OpenRouter</strong>、<strong>OpenCode Go</strong> 和 <strong>Gemini API</strong>，和内置模型混用、随时切换；用 <code>/lead-worker</code> 配合只读 MCP（<code>provider_status</code>）先查额度再派活，把写代码、跑测试分给高性价比 Worker，把主力高阶额度留给关键任务；不管接没接外部账号，上下文占用、Prompt 缓存命中、剩余额度和费用都能实时看清。
 </p>
 
 <p align="center">
@@ -128,7 +128,7 @@
 ## 原生规范插件，放心使用
 
 - **符合原生插件规范** — 通过 `agy plugin validate --strict` 严格校验，严格按 Antigravity 官方插件协议接入。
-- **只把外部订阅「接进来」，绝不把 Antigravity「导出去」** — 只负责把你自己的 ChatGPT、Ollama、OpenRouter、OpenCode Go 和 Gemini API 接进 Antigravity 原生选择器，**绝不**把 Google Antigravity 后端转出去给第三方工具当 API 用。
+- **只把外部订阅「接进来」，绝不把 Antigravity「导出去」** — 只负责把你自己的 ChatGPT、OpenAI Responses、Ollama、OpenRouter、OpenCode Go 和 Gemini API 接进 Antigravity 原生选择器，**绝不**把 Google Antigravity 后端转出去给第三方工具当 API 用。
 - **不碰 ToS 红线，远离封号风险** — 内置模型始终只在 Antigravity 里正常使用，不做逆向代理或后端抽离，不会踩 Google Antigravity 使用条款（ToS）的红线。
 
 ---
@@ -175,7 +175,7 @@ uvx --refresh agy-companion install
 
 1. **重启 Antigravity** — 彻底退出（macOS 按 `Cmd+Q`）再重新打开，让本地插件加载起来（Windows 从开始菜单打开 **Antigravity (Companion)**）。
 2. **打开侧边面板** — 点顶部 **页面菜单 → Plugins → Antigravity Companion**（或在左侧栏进 **Plugins**）。
-3. **按需接入账号** — 一键登录 **ChatGPT**，或者填入 **OpenCode Go**、**Ollama Cloud**、**OpenRouter**、**Gemini API** 的 Key（**本地 Ollama** 直接开开关就行，不用 Key）。Antigravity 内置模型不用配置，装上就会自动出现在 **Monitor** 和 **Usage** 里。
+3. **按需接入账号** — 一键登录 **ChatGPT**，或者填入 **OpenAI Responses**、**OpenCode Go**、**Ollama Cloud**、**OpenRouter**、**Gemini API** 的 Key（**本地 Ollama** 直接开开关就行，不用 Key）。Antigravity 内置模型不用配置，装上就会自动出现在 **Monitor** 和 **Usage** 里。
 4. **刷新开用** — 按 `⌘R`（Linux/Windows 按 `Ctrl+R`）刷新模型选择器就能切换任意已开启的模型；想省主模型额度，输入 `/lead-worker` 就能拉起 Worker 会话并行写代码、跑测试。
 
 ---
@@ -186,12 +186,15 @@ uvx --refresh agy-companion install
 | --- | --- | --- |
 | **Antigravity 内置模型** | 自动接入（免配置） | 原生全部模型，装上即享实时 **Monitor** 与 **Usage** 统计 |
 | **ChatGPT (OpenAI Codex)** | 一键登录 ChatGPT | `GPT-6.3 Astra`、`GPT-6.2 Sol`、`GPT-6.1 Terra`、`GPT-6 Luna`（`Low`–`XHigh`），实时看 5h / 周额度 |
+| **OpenAI Responses** | API Key，独立于 ChatGPT 登录 | 自定义端点、模型 ID 列表和思考强度，支持流式输出和工具调用 |
 | **OpenCode Go** | 填入 API Key | 自动同步订阅模型列表（DeepSeek、GLM、Kimi、Qwen、Claude Haiku 等），支持 Prompt 缓存与 5h / 周 / 月额度 |
 | **Ollama Cloud** | 填入 API Key | 12 款精选模型（默认开 4 款），带思考强度、参考单价与套餐/充值余额 |
 | **OpenRouter** | 填入 API Key | 8 款精选前沿模型 + 实时搜编程模型（可按 `Vision`、`ZDR`、`:free` 筛选），带实时单价与 **ZDR** 开关 |
 | **Gemini API** | 填入 API Key | `Gemini 4 Carbon`、`4 Neon`、`Helium`、`4 Hydrogen`、`4 Argon`、`3.8 Flash`，尽量保住隐式缓存命中 |
 | **本地 Ollama** | 本机服务（免 Key） | 自动发现本机模型，支持思考开关、可选 `num_ctx`，本地跑 `$0.00` |
 | **`/lead-worker` 与 `provider_status` MCP** | 内置技能 + MCP | 派活前先查实时额度与余额，并发拉起高性价比 Worker 会话 |
+
+在 **Settings → OpenAI Responses** 填写 API 地址（默认 `https://api.openai.com/v1`，也可填完整的 `/responses` 地址）、密钥和上游模型 ID。**Thinking level** 对列表中所有模型生效：`auto` 跟随请求，也可指定 `none`、`minimal`、`low`、`medium`、`high` 或 `xhigh`，具体取决于模型支持。保存后刷新选择器，选择带 `(OpenAI Responses)` 后缀的模型。清空列表即可暂停。只使用可信端点，切换地址时需重新输入密钥或先清除原密钥。
 
 <details>
 <summary>模型目录与协议细节</summary>

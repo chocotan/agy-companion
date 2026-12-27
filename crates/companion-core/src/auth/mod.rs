@@ -16,7 +16,10 @@ use crate::fs_safe::{
 use crate::redaction::mask_account_id;
 use crate::validation::{ApiKey, is_placeholder_api_key, is_printable_ascii_with_space};
 
+mod openai_responses;
 mod openrouter;
+
+pub use openai_responses::{OPENAI_RESPONSES_AUTH_FILENAME, OpenAiResponsesCredentials};
 
 pub use openrouter::{
     MAX_OPENROUTER_API_KEY_BYTES, OPENROUTER_AUTH_FILENAME, OPENROUTER_CREDENTIALS_SCHEMA_VERSION,
@@ -859,6 +862,17 @@ pub trait AuthStore: Send + Sync {
     fn load_openrouter(&self) -> Result<Option<OpenRouterCredentials>, CoreError>;
     fn save_openrouter(&self, creds: &OpenRouterCredentials) -> Result<(), CoreError>;
     fn clear_openrouter(&self) -> Result<(), CoreError>;
+    fn load_openai_responses(&self) -> Result<Option<OpenAiResponsesCredentials>, CoreError> {
+        Ok(None)
+    }
+    fn save_openai_responses(&self, _creds: &OpenAiResponsesCredentials) -> Result<(), CoreError> {
+        Err(CoreError::InvalidAuthCredentials {
+            reason: "this credential store does not support OpenAI Responses keys".into(),
+        })
+    }
+    fn clear_openai_responses(&self) -> Result<(), CoreError> {
+        Ok(())
+    }
     fn load_opencode_go(&self) -> Result<Option<OpenCodeGoCredentials>, CoreError> {
         Ok(None)
     }
@@ -912,6 +926,10 @@ impl FileAuthStore {
         self.auth_dir.join(OPENROUTER_AUTH_FILENAME)
     }
 
+    pub fn openai_responses_path(&self) -> PathBuf {
+        self.auth_dir.join(OPENAI_RESPONSES_AUTH_FILENAME)
+    }
+
     pub fn opencode_go_path(&self) -> PathBuf {
         self.auth_dir
             .join(crate::opencode_go::OPENCODE_GO_AUTH_FILENAME)
@@ -936,6 +954,54 @@ impl FileAuthStore {
         payload.push('\n');
         fs_safe::write_atomic(&self.codex_path(), payload.as_bytes(), AUTH_WRITE_OPTIONS)?;
         Ok(())
+    }
+
+    fn read_key_file<T>(
+        &self,
+        path: &Path,
+        parse: fn(&str, &Path) -> Result<Option<T>, CoreError>,
+    ) -> Result<Option<T>, CoreError> {
+        if fs_safe::inspect_existing_dir(&self.auth_dir)?.is_none() {
+            return Ok(None);
+        }
+        let Some((raw, _)) = fs_safe::read_regular_file_utf8_bounded(
+            path,
+            MAX_AUTH_FILE_BYTES,
+            SymlinkPolicy::Reject,
+        )?
+        else {
+            return Ok(None);
+        };
+        parse(&raw, path)
+    }
+
+    fn write_key_file(&self, path: &Path, creds: &impl Serialize) -> Result<(), CoreError> {
+        fs_safe::inspect_existing_dir(&self.auth_dir)?;
+        let mut payload =
+            serde_json::to_string_pretty(creds).map_err(|err| CoreError::SerializeAuth {
+                reason: err.to_string(),
+            })?;
+        payload.push('\n');
+        if payload.len() as u64 > MAX_AUTH_FILE_BYTES {
+            return Err(CoreError::SerializeAuth {
+                reason: "credential file exceeds size limit".into(),
+            });
+        }
+        fs_safe::write_atomic(path, payload.as_bytes(), AUTH_WRITE_OPTIONS)?;
+        Ok(())
+    }
+
+    fn clear_key_file(&self, path: PathBuf) -> Result<(), CoreError> {
+        if fs_safe::inspect_existing_dir(&self.auth_dir)?.is_none()
+            || fs_safe::inspect_regular_file_if_exists(&path, None)?.is_none()
+        {
+            return Ok(());
+        }
+        match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
+            Err(source) => Err(CoreError::Io { path, source }),
+        }
     }
 
     pub fn inspect_gemini_stamp(&self) -> FileStamp {
@@ -1162,51 +1228,36 @@ impl AuthStore for FileAuthStore {
         Some(self.inspect_opencode_go_stamp())
     }
 
+    fn load_openai_responses(&self) -> Result<Option<OpenAiResponsesCredentials>, CoreError> {
+        self.read_key_file(
+            &self.openai_responses_path(),
+            OpenAiResponsesCredentials::from_json_str,
+        )
+    }
+
+    fn save_openai_responses(&self, creds: &OpenAiResponsesCredentials) -> Result<(), CoreError> {
+        creds.validate()?;
+        self.write_key_file(&self.openai_responses_path(), creds)
+    }
+
+    fn clear_openai_responses(&self) -> Result<(), CoreError> {
+        self.clear_key_file(self.openai_responses_path())
+    }
+
     fn load_opencode_go(&self) -> Result<Option<OpenCodeGoCredentials>, CoreError> {
-        if fs_safe::inspect_existing_dir(&self.auth_dir)?.is_none() {
-            return Ok(None);
-        }
-        let path = self.opencode_go_path();
-        let Some((raw, _meta)) = fs_safe::read_regular_file_utf8_bounded(
-            &path,
-            MAX_AUTH_FILE_BYTES,
-            SymlinkPolicy::Reject,
-        )?
-        else {
-            return Ok(None);
-        };
-        OpenCodeGoCredentials::from_json_str(&raw, &path)
+        self.read_key_file(
+            &self.opencode_go_path(),
+            OpenCodeGoCredentials::from_json_str,
+        )
     }
 
     fn save_opencode_go(&self, creds: &OpenCodeGoCredentials) -> Result<(), CoreError> {
         creds.validate()?;
-        fs_safe::inspect_existing_dir(&self.auth_dir)?;
-        let mut payload =
-            serde_json::to_string_pretty(creds).map_err(|err| CoreError::SerializeAuth {
-                reason: err.to_string(),
-            })?;
-        payload.push('\n');
-        fs_safe::write_atomic(
-            &self.opencode_go_path(),
-            payload.as_bytes(),
-            AUTH_WRITE_OPTIONS,
-        )?;
-        Ok(())
+        self.write_key_file(&self.opencode_go_path(), creds)
     }
 
     fn clear_opencode_go(&self) -> Result<(), CoreError> {
-        if fs_safe::inspect_existing_dir(&self.auth_dir)?.is_none() {
-            return Ok(());
-        }
-        let path = self.opencode_go_path();
-        if fs_safe::inspect_regular_file_if_exists(&path, None)?.is_none() {
-            return Ok(());
-        }
-        match fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
-            Err(source) => Err(CoreError::Io { path, source }),
-        }
+        self.clear_key_file(self.opencode_go_path())
     }
 
     fn clear_ollama(&self) -> Result<(), CoreError> {
@@ -1281,6 +1332,7 @@ pub struct MemoryAuthStore {
     codex: RwLock<Option<CodexCredentials>>,
     ollama: RwLock<Option<OllamaCredentials>>,
     openrouter: RwLock<Option<OpenRouterCredentials>>,
+    openai_responses: RwLock<Option<OpenAiResponsesCredentials>>,
     opencode_go: RwLock<Option<OpenCodeGoCredentials>>,
 }
 
@@ -1292,60 +1344,42 @@ impl MemoryAuthStore {
     pub fn with_gemini_key(api_key: ApiKey) -> Self {
         Self {
             gemini: RwLock::new(Some(GeminiCredentials::new(api_key))),
-            codex: RwLock::new(None),
-            ollama: RwLock::new(None),
-            openrouter: RwLock::new(None),
-            opencode_go: RwLock::new(None),
+            ..Self::default()
         }
     }
 
     pub fn with_codex_credentials(creds: CodexCredentials) -> Self {
         Self {
-            gemini: RwLock::new(None),
             codex: RwLock::new(Some(creds)),
-            ollama: RwLock::new(None),
-            openrouter: RwLock::new(None),
-            opencode_go: RwLock::new(None),
+            ..Self::default()
         }
     }
 
     pub fn with_ollama_key(api_key: SecretString) -> Self {
         Self {
-            gemini: RwLock::new(None),
-            codex: RwLock::new(None),
             ollama: RwLock::new(Some(OllamaCredentials::new(api_key))),
-            openrouter: RwLock::new(None),
-            opencode_go: RwLock::new(None),
+            ..Self::default()
         }
     }
 
     pub fn with_ollama_credentials(creds: OllamaCredentials) -> Self {
         Self {
-            gemini: RwLock::new(None),
-            codex: RwLock::new(None),
             ollama: RwLock::new(Some(creds)),
-            openrouter: RwLock::new(None),
-            opencode_go: RwLock::new(None),
+            ..Self::default()
         }
     }
 
     pub fn with_openrouter_key(api_key: SecretString) -> Self {
         Self {
-            gemini: RwLock::new(None),
-            codex: RwLock::new(None),
-            ollama: RwLock::new(None),
             openrouter: RwLock::new(Some(OpenRouterCredentials::new(api_key))),
-            opencode_go: RwLock::new(None),
+            ..Self::default()
         }
     }
 
     pub fn with_openrouter_credentials(creds: OpenRouterCredentials) -> Self {
         Self {
-            gemini: RwLock::new(None),
-            codex: RwLock::new(None),
-            ollama: RwLock::new(None),
             openrouter: RwLock::new(Some(creds)),
-            opencode_go: RwLock::new(None),
+            ..Self::default()
         }
     }
 }
@@ -1437,6 +1471,33 @@ impl AuthStore for MemoryAuthStore {
 
     fn clear_openrouter(&self) -> Result<(), CoreError> {
         let mut guard = self.openrouter.write().unwrap_or_else(|e| e.into_inner());
+        *guard = None;
+        Ok(())
+    }
+
+    fn load_openai_responses(&self) -> Result<Option<OpenAiResponsesCredentials>, CoreError> {
+        let guard = self
+            .openai_responses
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        Ok(guard.clone())
+    }
+
+    fn save_openai_responses(&self, creds: &OpenAiResponsesCredentials) -> Result<(), CoreError> {
+        creds.validate()?;
+        let mut guard = self
+            .openai_responses
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard = Some(creds.clone());
+        Ok(())
+    }
+
+    fn clear_openai_responses(&self) -> Result<(), CoreError> {
+        let mut guard = self
+            .openai_responses
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
         *guard = None;
         Ok(())
     }

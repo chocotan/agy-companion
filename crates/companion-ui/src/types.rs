@@ -6,16 +6,17 @@ use std::time::Duration;
 
 use companion_core::config::{
     CloudCodeConfigPatch, CodexConfigPatch, ConfigPatch, GeminiConfigPatch, OllamaConfigPatch,
-    OllamaLocalConfigPatch, OpenRouterConfigPatch, ProvidersConfigPatch, ProxyConfigPatch,
+    OllamaLocalConfigPatch, OpenAiResponsesConfigPatch, OpenRouterConfigPatch,
+    ProvidersConfigPatch, ProxyConfigPatch,
 };
 use companion_core::integration::{IntegrationOptions, IntegrationStatus};
 use companion_core::{
     AuthStore, CLOUDCODE_DAILY_UPSTREAM_URL, CLOUDCODE_PROD_UPSTREAM_URL, CloudCodeStatsSnapshot,
     CloudCodeStatus, CloudCodeUpstream, Config, DEFAULT_CLOUDCODE_UPSTREAM_URL, HostPlatform,
     InstallChannel, LocalOllamaModelInfo, ModelPreset, OllamaBalanceSnapshot, OllamaQuotaRecord,
-    OpenRouterKeyStatusRecord, OpenRouterModelPriceRecord, ProxyHealthSummary, RedactedConfig,
-    SessionUsage, StatsSnapshot, UsageRange, api_key_hint, curated_codex_model_presets,
-    curated_model_presets, curated_ollama_model_presets,
+    OpenAiThinkingLevel, OpenRouterKeyStatusRecord, OpenRouterModelPriceRecord, ProxyHealthSummary,
+    RedactedConfig, SessionUsage, StatsSnapshot, UsageRange, api_key_hint,
+    curated_codex_model_presets, curated_model_presets, curated_ollama_model_presets,
 };
 #[cfg(not(test))]
 use companion_providers::DEFAULT_PROBE_TIMEOUT;
@@ -694,9 +695,20 @@ pub struct OpenRouterSettingsPatch {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+pub struct OpenAiResponsesSettingsPatch {
+    pub api_key: Option<ApiKeyPatch>,
+    pub base_url: Option<String>,
+    pub enabled_models: Option<Vec<String>>,
+    pub thinking_level: Option<OpenAiThinkingLevel>,
+    pub timeout_secs: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct ProvidersSettingsPatch {
     pub gemini: Option<GeminiSettingsPatch>,
     pub codex: Option<CodexSettingsPatch>,
+    pub openai_responses: Option<OpenAiResponsesSettingsPatch>,
     pub ollama: Option<OllamaSettingsPatch>,
     pub ollama_local: Option<OllamaLocalSettingsPatch>,
     pub openrouter: Option<OpenRouterSettingsPatch>,
@@ -786,9 +798,21 @@ impl From<OpenRouterSettingsPatch> for OpenRouterConfigPatch {
     }
 }
 
+impl From<OpenAiResponsesSettingsPatch> for OpenAiResponsesConfigPatch {
+    fn from(patch: OpenAiResponsesSettingsPatch) -> Self {
+        Self {
+            base_url: patch.base_url,
+            enabled_models: patch.enabled_models,
+            thinking_level: patch.thinking_level,
+            timeout_secs: patch.timeout_secs,
+        }
+    }
+}
+
 pub(crate) struct SplitSettingsPatch {
     pub config_patch: ConfigPatch,
     pub gemini_api_key: Option<ApiKeyPatch>,
+    pub openai_responses_api_key: Option<ApiKeyPatch>,
     pub ollama_api_key: Option<ApiKeyPatch>,
     pub openrouter_api_key: Option<ApiKeyPatch>,
     pub has_config_changes: bool,
@@ -801,6 +825,11 @@ impl SaveSettingsArgs {
             .as_mut()
             .and_then(|p| p.gemini.as_mut())
             .and_then(|g| g.api_key.take());
+        let openai_responses_api_key = self
+            .providers
+            .as_mut()
+            .and_then(|p| p.openai_responses.as_mut())
+            .and_then(|o| o.api_key.take());
         let ollama_api_key = self
             .providers
             .as_mut()
@@ -863,12 +892,23 @@ impl SaveSettingsArgs {
                         || o.timeout_secs.is_some()
                         || o.zdr_only.is_some()
                 })
+            || self
+                .providers
+                .as_ref()
+                .and_then(|p| p.openai_responses.as_ref())
+                .is_some_and(|o| {
+                    o.base_url.is_some()
+                        || o.enabled_models.is_some()
+                        || o.thinking_level.is_some()
+                        || o.timeout_secs.is_some()
+                })
             || self.check_for_updates.is_some();
 
         let config_patch = ConfigPatch::try_from(self)?;
         Ok(SplitSettingsPatch {
             config_patch,
             gemini_api_key,
+            openai_responses_api_key,
             ollama_api_key,
             openrouter_api_key,
             has_config_changes,
@@ -881,6 +921,7 @@ impl From<ProvidersSettingsPatch> for ProvidersConfigPatch {
         Self {
             gemini: patch.gemini.map(Into::into),
             codex: patch.codex.map(Into::into),
+            openai_responses: patch.openai_responses.map(Into::into),
             ollama: patch.ollama.map(Into::into),
             ollama_local: patch.ollama_local.map(Into::into),
             openrouter: patch.openrouter.map(Into::into),

@@ -22,7 +22,6 @@ pub mod usage;
 pub mod validation;
 pub mod wake;
 
-pub use auth::OpenCodeGoCredentials;
 pub use auth::{
     AUTH_DIR_NAME, AUTH_SCHEMA_VERSION, AuthStore, CODEX_AUTH_FILENAME,
     CODEX_REFRESH_LOCK_FILENAME, CodexAuthMode, CodexCredentials, CodexRefreshLock, FileAuthStore,
@@ -32,6 +31,7 @@ pub use auth::{
     auth_dir_for_config_path, inspect_auth_file_stamp, openrouter_auth_path,
     read_verified_auth_bytes_for_stamp, validate_openrouter_api_key,
 };
+pub use auth::{OPENAI_RESPONSES_AUTH_FILENAME, OpenAiResponsesCredentials, OpenCodeGoCredentials};
 pub use codex_quota::{
     CodexRateLimitObservation, CodexRateLimitWindow, CodexRateLimitsSnapshot, CodexSignInBinding,
 };
@@ -47,7 +47,10 @@ pub use config::{
     ProvidersConfigPatch, ProxyConfig, ProxyConfigPatch, default_config_path, default_data_dir,
     default_plugins_dir, default_usage_dir,
 };
-pub use config::{OpenCodeGoConfig, OpenCodeGoConfigPatch};
+pub use config::{
+    DEFAULT_OPENAI_RESPONSES_BASE_URL, OpenAiResponsesConfig, OpenAiResponsesConfigPatch,
+    OpenAiThinkingLevel, OpenCodeGoConfig, OpenCodeGoConfigPatch,
+};
 pub use fs_safe::{
     AtomicWriteOptions, BoundedReadResult, DirChainStatus, FileStamp, FsError, OpenRegularMode,
     ParentDirPolicy, PathLeafKind, RejectedReason, SymlinkPolicy, TargetFilePolicy, TempPathGuard,
@@ -131,12 +134,12 @@ pub use protocol::{
     MAX_SESSION_MODELS, ModelSessionStats, PROTOCOL_VERSION, ProxyHealthSummary,
     RecentCallSnapshot, StatsSnapshot, SubagentModelStats, UsageStatsSnapshot,
 };
-pub use redaction::RedactedOpenCodeGoConfig;
 pub use redaction::{
     RedactedCodexConfig, RedactedConfig, RedactedGeminiConfig, RedactedOllamaConfig,
     RedactedOllamaLocalConfig, RedactedOpenRouterConfig, RedactedProvidersConfig, api_key_hint,
     mask_account_id, mask_api_key,
 };
+pub use redaction::{RedactedOpenAiResponsesConfig, RedactedOpenCodeGoConfig};
 pub use token::generate_bearer_token;
 pub use update::{
     CheckBackoffKind, INSTALL_CHANNEL_ENV_VAR, InstallChannel, LastUpgradeRecord, MAX_ETAG_BYTES,

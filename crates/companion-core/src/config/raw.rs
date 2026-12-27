@@ -12,7 +12,7 @@ use super::ollama_local::RawOllamaLocalConfig;
 use super::{
     CURRENT_SCHEMA_VERSION, DEFAULT_CLOUDCODE_UPSTREAM_URL, DEFAULT_CODEX_BASE_URL,
     DEFAULT_GEMINI_BASE_URL, DEFAULT_LISTEN_HOST, DEFAULT_LISTEN_PORT, DEFAULT_OLLAMA_BASE_URL,
-    DEFAULT_OPENROUTER_BASE_URL, DEFAULT_TIMEOUT_SECS, OpenCodeGoConfig,
+    DEFAULT_OPENROUTER_BASE_URL, DEFAULT_TIMEOUT_SECS, OpenAiResponsesConfig, OpenCodeGoConfig,
 };
 
 #[derive(Deserialize)]
@@ -130,6 +130,7 @@ impl Default for RawOpenRouterConfig {
 pub(super) struct RawProvidersConfig {
     pub(super) gemini: RawGeminiConfig,
     pub(super) codex: RawCodexConfig,
+    pub(super) openai_responses: OpenAiResponsesConfig,
     pub(super) ollama: RawOllamaConfig,
     pub(super) ollama_local: RawOllamaLocalConfig,
     pub(super) openrouter: RawOpenRouterConfig,

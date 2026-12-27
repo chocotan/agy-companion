@@ -31,15 +31,15 @@ use companion_core::{
     DEFAULT_CODEX_BASE_URL, DEFAULT_CODEX_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_OLLAMA_BASE_URL,
     DEFAULT_OLLAMA_LOCAL_BASE_URL, DEFAULT_OLLAMA_MODEL, DEFAULT_OPENROUTER_BASE_URL,
     DEFAULT_TIMEOUT_SECS, FileAuthStore, FsError, LocalOllamaModelInfo, MemoryAuthStore,
-    OllamaCredentials, OpenRouterCredentials, OpenRouterModelPriceRecord, UpstreamModelCatalog,
-    UsageSink, WakeDetector, default_enabled_gemini_models, find_curated_openrouter_model,
-    is_placeholder_api_key,
+    OllamaCredentials, OpenAiResponsesConfig, OpenRouterCredentials, OpenRouterModelPriceRecord,
+    UpstreamModelCatalog, UsageSink, WakeDetector, default_enabled_gemini_models,
+    find_curated_openrouter_model, is_placeholder_api_key,
 };
 use companion_providers::{
     CodexAuth, CodexAuthManager, CodexAuthOptions, CodexProvider, CodexQuotaPublisher,
-    GeminiProvider, LocalOllamaCatalogCache, OllamaProvider, OpenCodeGoProvider,
-    OpenCodeGoUsageCache, OpenRouterCatalogPriceObserver, OpenRouterProvider, ProviderAdapter,
-    ProviderError, UsageCostObserver,
+    GeminiProvider, LocalOllamaCatalogCache, OllamaProvider, OpenAiResponsesProvider,
+    OpenCodeGoProvider, OpenCodeGoUsageCache, OpenRouterCatalogPriceObserver, OpenRouterProvider,
+    ProviderAdapter, ProviderError, UsageCostObserver,
 };
 use thiserror::Error;
 use tokio::net::TcpListener;
@@ -105,6 +105,7 @@ impl From<FsError> for ProxyError {
 pub(crate) struct ActiveProvider {
     pub(crate) provider: Arc<dyn ProviderAdapter>,
     pub(crate) codex_provider: Option<Arc<dyn ProviderAdapter>>,
+    pub(crate) openai_responses_provider: Option<Arc<OpenAiResponsesProvider>>,
     pub(crate) ollama_provider: Option<Arc<dyn ProviderAdapter>>,
     pub(crate) ollama_local_provider: Option<Arc<dyn ProviderAdapter>>,
     pub(crate) ollama_local_client: Option<Arc<OllamaProvider>>,
@@ -140,6 +141,13 @@ pub(crate) struct ActiveProvider {
     pub(crate) opencode_go_base_url: String,
     pub(crate) opencode_go_timeout_secs: u64,
     pub(crate) opencode_go_enabled_models: Vec<String>,
+}
+
+impl ActiveProvider {
+    pub(crate) async fn configured_openai_responses(&self) -> Option<&OpenAiResponsesConfig> {
+        let provider = self.openai_responses_provider.as_ref()?;
+        provider.is_configured().await.then(|| provider.config())
+    }
 }
 
 enum ProviderSource {
@@ -343,6 +351,7 @@ impl ProxyState {
                 source: ProviderSource::Static(Box::new(ActiveProvider {
                     provider,
                     codex_provider: None,
+                    openai_responses_provider: None,
                     ollama_provider: None,
                     ollama_local_provider: None,
                     ollama_local_client: None,
@@ -983,6 +992,22 @@ pub(crate) fn build_active_provider(
             Arc::clone(wake_detector),
         )?)),
     };
+    let responses_cfg = &config.providers.openai_responses;
+    let openai_responses_provider = match auth_store {
+        Some(store) if !responses_cfg.enabled_models.is_empty() => {
+            match previous_active.and_then(|prev| prev.openai_responses_provider.as_ref()) {
+                Some(provider) if provider.config() == responses_cfg => Some(Arc::clone(provider)),
+                _ => Some(Arc::new(
+                    OpenAiResponsesProvider::from_config_and_auth_store(
+                        responses_cfg,
+                        Arc::clone(store),
+                        Arc::clone(wake_detector),
+                    )?,
+                )),
+            }
+        }
+        _ => None,
+    };
     let cloudcode = match previous_active {
         Some(prev)
             if prev.cloudcode_upstream == config.cloudcode.upstream
@@ -1000,6 +1025,7 @@ pub(crate) fn build_active_provider(
     Ok(ActiveProvider {
         provider: Arc::new(provider),
         codex_provider: Some(codex_provider),
+        openai_responses_provider,
         ollama_provider,
         ollama_local_provider,
         ollama_local_client,

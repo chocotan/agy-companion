@@ -431,7 +431,7 @@ pub fn build_ollama_local_status(
     entry
 }
 
-pub fn build_gemini_status(configured: bool, err: &ProviderErrorSnapshot) -> ProviderStatusEntry {
+pub fn build_api_key_status(configured: bool, err: &ProviderErrorSnapshot) -> ProviderStatusEntry {
     let err_label = error_label_from_stats(err);
     let ready = configured
         && err.cooldown_until_utc.is_none()

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>A lightweight, local Rust plugin that makes Google Antigravity (<code>agy</code>) go further — more models, longer quota runway, and live visibility from day one.</strong><br />
-  Use your existing <strong>ChatGPT</strong> (OpenAI Codex) plan, <strong>Ollama Cloud</strong>, <strong>Local Ollama</strong>, <strong>OpenRouter</strong>, <strong>OpenCode Go</strong>, and <strong>Gemini API</strong> right inside Antigravity's native model picker alongside built-in models, stretch frontier quota with <code>/lead-worker</code> and live MCP quota checks (<code>provider_status</code>), and track context fill, prompt-cache hits, limits, and cost in real time.
+  Use your existing <strong>ChatGPT</strong> (OpenAI Codex) plan, <strong>OpenAI Responses</strong>, <strong>Ollama Cloud</strong>, <strong>Local Ollama</strong>, <strong>OpenRouter</strong>, <strong>OpenCode Go</strong>, and <strong>Gemini API</strong> right inside Antigravity's native model picker alongside built-in models, stretch frontier quota with <code>/lead-worker</code> and live MCP quota checks (<code>provider_status</code>), and track context fill, prompt-cache hits, limits, and cost in real time.
 </p>
 
 <p align="center">
@@ -128,7 +128,7 @@
 ## Built for Antigravity, Safe to Use
 
 - **Strictly validated Antigravity plugin** — Passes `agy plugin validate --strict` and integrates cleanly through Antigravity's plugin contract.
-- **Brings subscriptions *in*, never extracts Antigravity *out*** — Routes your own accounts (ChatGPT, Ollama, OpenRouter, OpenCode Go, Gemini API) into Antigravity's native picker. It **never** exposes, relays, or uses Google Antigravity's backend as an external model or API for other tools.
+- **Brings subscriptions *in*, never extracts Antigravity *out*** — Routes your own accounts (ChatGPT, OpenAI Responses, Ollama, OpenRouter, OpenCode Go, Gemini API) into Antigravity's native picker. It **never** exposes, relays, or uses Google Antigravity's backend as an external model or API for other tools.
 - **ToS-safe by direction** — Built-in Antigravity models stay strictly inside Antigravity, avoiding the reverse-proxy / backend-extraction pattern that triggers Google Antigravity ToS account bans.
 
 ---
@@ -175,7 +175,7 @@ See [`docs/design/dock-launcher-and-install.md`](https://github.com/Jacksunwei/a
 
 1. **Restart Antigravity** — Quit completely (`Cmd+Q` on macOS) and reopen it so the local plugin sidecar loads (on Windows, launch **Antigravity (Companion)** from the Start Menu).
 2. **Open the panel** — Click **Page menu → Plugins → Antigravity Companion** (or open **Plugins** in the left sidebar).
-3. **Connect a provider** — Sign in with **ChatGPT** or paste an API key for **OpenCode Go**, **Ollama Cloud**, **OpenRouter**, or **Gemini API** (or toggle **Ollama Local** with no key). Built-in Antigravity models are tracked automatically in **Monitor** & **Usage**.
+3. **Connect a provider** — Sign in with **ChatGPT** or paste an API key for **OpenAI Responses**, **OpenCode Go**, **Ollama Cloud**, **OpenRouter**, or **Gemini API** (or toggle **Ollama Local** with no key). Built-in Antigravity models are tracked automatically in **Monitor** & **Usage**.
 4. **Reload & pick a model** — Press `⌘R` (`Ctrl+R` on Linux/Windows) to refresh the model picker, choose any enabled model, or run `/lead-worker` to delegate coding/test loops to parallel Worker sessions.
 
 ---
@@ -186,12 +186,15 @@ See [`docs/design/dock-launcher-and-install.md`](https://github.com/Jacksunwei/a
 | --- | --- | --- |
 | **Built-in Antigravity Models** | Automatic (zero setup) | Existing Antigravity models + live **Monitor** & **Usage** tracking |
 | **ChatGPT (OpenAI Codex)** | One-click ChatGPT sign-in | `GPT-6.3 Astra`, `GPT-6.2 Sol`, `GPT-6.1 Terra`, `GPT-6 Luna` (`Low`–`XHigh`) + 5h / weekly limits |
+| **OpenAI Responses** | API key, independent of ChatGPT sign-in | Custom endpoint, model IDs and thinking level, streaming and tool calls |
 | **OpenCode Go** | Paste API key | Live subscription catalog (DeepSeek, GLM, Kimi, Qwen, Claude Haiku, and more), prompt caching, 5h / weekly / monthly limits |
 | **Ollama Cloud** | Paste API key | 12 curated models (4 enabled by default), thinking controls, list prices, included & top-up balance |
 | **OpenRouter** | Paste API key | 8 curated frontier models + live coding search (`Vision`, `ZDR`, `:free`), live pricing, optional **ZDR** enforcement |
 | **Gemini API** | Paste API key | `Gemini 4 Carbon`, `4 Neon`, `Helium`, `4 Hydrogen`, `4 Argon`, `3.8 Flash` with cache-preserving normalization |
 | **Local Ollama** | Local daemon (no key) | Live discovery of local models, thinking controls, optional `num_ctx`, `$0.00` cost |
 | **`/lead-worker` & `provider_status` MCP** | Bundled skill + MCP | Live quota / balance checks before dispatching parallel Worker sessions |
+
+In **Settings → OpenAI Responses**, enter the API root (default `https://api.openai.com/v1`) or full `/responses` URL, your API key and upstream model IDs. **Thinking level** applies to all listed models: `auto` follows the request, or choose `none`, `minimal`, `low`, `medium`, `high` or `xhigh` if supported. Save, reload the picker and choose a model marked `(OpenAI Responses)`. Empty the list to pause. Use only trusted endpoints; changing the endpoint requires entering the key again or clearing the saved key first.
 
 <details>
 <summary>Model catalog &amp; protocol details</summary>

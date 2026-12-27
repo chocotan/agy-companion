@@ -12,7 +12,6 @@ import {
   DEFAULT_OPENCODE_GO_CONFIG,
   DEFAULT_OPENROUTER_CONFIG,
   DEFAULT_OPENROUTER_MODEL_PRESETS,
-  PLACEHOLDER_API_KEY,
 } from "./catalogs.ts";
 import {
   asBoolean,
@@ -76,6 +75,7 @@ import type {
   UpdateLifecycleState,
   UpdateStatusSnapshot,
 } from "./types.ts";
+import { parseRedactedOpenAIResponsesConfig } from "./openai_responses_decoders.ts";
 import { parseByModel, parseSessionUsage } from "./usage_decoders.ts";
 import {
   parseGetOllamaLocalModelsResult,
@@ -313,6 +313,9 @@ export function parseRedactedConfig(raw: unknown): RedactedConfig | null {
   const codex = parseRedactedCodexConfig(raw.providers.codex);
   if (codex === null) return null;
 
+  const openaiResponses = parseRedactedOpenAIResponsesConfig(raw.providers.openai_responses);
+  if (openaiResponses === null) return null;
+
   const ollama = parseRedactedOllamaConfig(raw.providers.ollama);
   if (ollama === null) return null;
 
@@ -363,6 +366,7 @@ export function parseRedactedConfig(raw: unknown): RedactedConfig | null {
         api_key_hint: apiKeyHint,
       },
       codex,
+      openai_responses: openaiResponses,
       ollama,
       ollama_local: ollamaLocal,
       openrouter,
@@ -1086,27 +1090,4 @@ export function parseStartCodexLoginPayload(raw: unknown): StartCodexLoginPayloa
   };
 }
 
-export function validateApiKey(
-  raw: string,
-  provider: "gemini" | "ollama" | "openrouter" = "gemini",
-): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    if (provider === "ollama") return "Paste an Ollama API key first.";
-    if (provider === "openrouter") return "Paste an OpenRouter API key first.";
-    return "Paste a Google AI Studio API key first.";
-  }
-  if (trimmed.toLowerCase() === PLACEHOLDER_API_KEY) {
-    if (provider === "ollama") {
-      return "Placeholder key cannot be saved. Paste a real Ollama API key.";
-    }
-    if (provider === "openrouter") {
-      return "Placeholder key cannot be saved. Paste a real OpenRouter API key.";
-    }
-    return "Placeholder key cannot be saved. Paste a real Gemini API key.";
-  }
-  if (!/^[\x21-\x7e]+$/.test(trimmed)) {
-    return "API key must contain printable ASCII characters with no spaces.";
-  }
-  return null;
-}
+export { validateApiKey } from "./provider_validation.ts";

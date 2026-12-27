@@ -855,6 +855,7 @@ pub fn resolve_upstream_model<'a>(provider: ProviderId, model_id: &'a str) -> Co
         ProviderId::OpenRouter => resolve_openrouter_upstream_model(model_id),
         ProviderId::Gemini
         | ProviderId::OpenAiCodex
+        | ProviderId::OpenAiResponses
         | ProviderId::OllamaLocal
         | ProviderId::OpenCodeGo => Cow::Borrowed(model_id),
     }
@@ -1359,6 +1360,7 @@ fn canonicalize_model_id_step(raw: &str) -> Option<String> {
                     }
                 }
                 ProviderId::OpenAiCodex
+                | ProviderId::OpenAiResponses
                 | ProviderId::Ollama
                 | ProviderId::OllamaLocal
                 | ProviderId::OpenRouter

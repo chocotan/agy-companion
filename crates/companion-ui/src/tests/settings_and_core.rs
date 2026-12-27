@@ -255,6 +255,8 @@ fn save_settings_args_denies_unknown_fields_at_every_nesting_level() {
         r#"{"providers": {"gemini": {"unknown_gemini": 1}}}"#,
         r#"{"providers": {"codex": {"unknown_codex": 1}}}"#,
         r#"{"providers": {"ollama": {"unknown_ollama": 1}}}"#,
+        r#"{"providers": {"openai_responses": {"unknown": 1}}}"#,
+        r#"{"providers": {"openai_responses": {"thinking_level": "HIGH"}}}"#,
     ] {
         assert!(
             serde_json::from_str::<SaveSettingsArgs>(bad).is_err(),
@@ -654,6 +656,7 @@ fn golden_wire_fixtures_match_rust_serialization_verbatim() {
                 upstream: CloudCodeUpstream::Auto,
             },
             providers: RedactedProvidersConfig {
+                openai_responses: Default::default(),
                 opencode_go: Default::default(),
                 gemini: RedactedGeminiConfig {
                     base_url: "https://generativelanguage.googleapis.com".to_string(),
@@ -1688,31 +1691,16 @@ async fn get_settings_latches_hybrid_active_in_production_and_respects_override(
     let prod_server = isolated_ui_server_with(&tmp, cfg_path.clone(), |opts| {
         opts.hybrid_active_override = None;
     });
+    let loaded = prod_server.load_config_and_auth_blocking().await.unwrap();
     let snap1 = prod_server
-        .build_snapshot_with_session(
-            &cfg,
-            None,
-            None,
-            None,
-            None,
-            Some(make_non_hybrid_enabled()),
-            None,
-        )
+        .build_snapshot_with_session(&loaded, Some(make_non_hybrid_enabled()), None)
         .await;
     assert_eq!(snap1.last_catalog_refresh_at_ms, Some(1_700_000_000_000));
     assert!(snap1.launcher_integration.hybrid_active);
     assert_eq!(snap1.launcher_integration.state, IntegrationState::Active);
 
     let snap2 = prod_server
-        .build_snapshot_with_session(
-            &cfg,
-            None,
-            None,
-            None,
-            None,
-            Some(make_non_hybrid_enabled()),
-            None,
-        )
+        .build_snapshot_with_session(&loaded, Some(make_non_hybrid_enabled()), None)
         .await;
     assert_eq!(snap2.last_catalog_refresh_at_ms, None);
     assert!(
@@ -1727,30 +1715,14 @@ async fn get_settings_latches_hybrid_active_in_production_and_respects_override(
         opts.hybrid_active_override = Some(false);
     });
     let ov1 = override_server
-        .build_snapshot_with_session(
-            &cfg,
-            None,
-            None,
-            None,
-            None,
-            Some(make_non_hybrid_enabled()),
-            None,
-        )
+        .build_snapshot_with_session(&loaded, Some(make_non_hybrid_enabled()), None)
         .await;
     assert_eq!(ov1.last_catalog_refresh_at_ms, Some(1_700_000_000_000));
     assert!(ov1.launcher_integration.hybrid_active);
     assert_eq!(ov1.launcher_integration.state, IntegrationState::Active);
 
     let ov2 = override_server
-        .build_snapshot_with_session(
-            &cfg,
-            None,
-            None,
-            None,
-            None,
-            Some(make_non_hybrid_enabled()),
-            None,
-        )
+        .build_snapshot_with_session(&loaded, Some(make_non_hybrid_enabled()), None)
         .await;
     assert_eq!(ov2.last_catalog_refresh_at_ms, None);
     assert!(

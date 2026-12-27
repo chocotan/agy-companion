@@ -286,7 +286,10 @@ pub(super) fn check_env_checks(
         loaded_config.is_some_and(|c| c.providers.ollama_local.enabled);
     let has_openrouter_configured = auth.has_valid_openrouter_auth;
     let has_opencode_go_configured = auth.has_valid_opencode_go_auth;
-    let mut alt_parts: Vec<&str> = Vec::with_capacity(5);
+    let mut alt_parts: Vec<&str> = Vec::with_capacity(6);
+    if auth.has_valid_openai_responses_auth {
+        alt_parts.push("OpenAI Responses in auth/openai-responses.json");
+    }
     if has_codex_configured {
         alt_parts.push("OpenAI Codex in auth/codex.json");
     }
@@ -354,7 +357,10 @@ pub(super) fn check_env_checks(
         message: api_key_message,
     });
 
-    let mut active_providers = Vec::with_capacity(6);
+    let mut active_providers = Vec::with_capacity(7);
+    if auth.has_valid_openai_responses_auth {
+        active_providers.push("OpenAI Responses");
+    }
     if has_gemini_configured {
         active_providers.push("Google AI Studio (Gemini)");
     }

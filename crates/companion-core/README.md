@@ -12,7 +12,8 @@ Shared domain types, config/auth persistence, quota stores, usage accounting, an
 | `src/config/raw.rs` | Raw JSON deserialization DTOs (`RawConfig`, `RawProxyConfig`, provider raw structs) for domain error mapping |
 | `src/config/ollama_local.rs` | `OllamaLocalConfig`, `OllamaLocalConfigPatch`, and default-omitted Local Ollama config schema |
 | `src/config/tests.rs` | Unit tests for `Config` schema v1, transactional `apply_patch`, XDG/Windows path precedence, and `0600` I/O |
-| `src/auth/mod.rs` | `AuthStore` (`auth/{gemini,codex,ollama,openrouter,opencode-go}.json`), `SecretString`, `0700`/`0600` writes, and locks |
+| `src/auth/mod.rs` | `AuthStore` (`auth/{gemini,codex,ollama,openrouter,opencode-go,openai-responses}.json`), `SecretString`, `0700`/`0600` writes, and locks |
+| `src/config/openai_responses.rs`, `src/auth/openai_responses.rs` | Responses endpoint and model settings, thinking levels and endpoint-bound Bearer keys |
 | `src/auth/openrouter.rs` | `OpenRouterCredentials`, API key validation/quarantine, and `<auth_dir>/openrouter.json` path helpers |
 | `src/auth/tests.rs` | Unit tests for `AuthStore` roundtrips, `SecretString` redaction, `0600`/symlink guards, and refresh locks |
 | `src/fs_safe.rs` | `FsError`, path validation, atomic writes with Windows retry, symlink/FIFO guards, and TOCTOU bounded reads |

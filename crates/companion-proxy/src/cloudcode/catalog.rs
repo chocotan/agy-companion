@@ -2,14 +2,13 @@ use std::collections::HashMap;
 
 use companion_core::{
     CanonicalModelRef, DEFAULT_GEMINI_CONTEXT_WINDOW, DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
-    FALLBACK_CODEX_CONTEXT_WINDOW, FALLBACK_CODEX_MAX_OUTPUT_TOKENS,
     FALLBACK_OLLAMA_CONTEXT_WINDOW, FALLBACK_OLLAMA_MAX_OUTPUT_TOKENS, LocalOllamaModelInfo,
-    OllamaThinkingSupport, OpenRouterModelPriceRecord, ProviderId, RoutingEffort,
-    compute_compaction_window, encode_routing_slug, find_curated_codex_model,
-    find_curated_ollama_model, find_opencode_go_model, is_supported_gemini_model,
-    ollama_local_picker_display_name, ollama_picker_display_name, opencode_go_display_name,
-    opencode_go_model_limits, opencode_go_upstream_model, openrouter_display_name,
-    openrouter_to_proxy_slug, split_opencode_go_effort_suffix,
+    OllamaThinkingSupport, OpenAiResponsesConfig, OpenAiThinkingLevel, OpenRouterModelPriceRecord,
+    ProviderId, RoutingEffort, compute_compaction_window, encode_routing_slug,
+    find_curated_codex_model, find_curated_ollama_model, find_opencode_go_model,
+    is_supported_gemini_model, ollama_local_picker_display_name, ollama_picker_display_name,
+    opencode_go_display_name, opencode_go_model_limits, opencode_go_upstream_model,
+    openrouter_display_name, openrouter_to_proxy_slug, split_opencode_go_effort_suffix,
 };
 use serde_json::{Map, Value, json};
 
@@ -18,17 +17,19 @@ use super::icons::{
     sanitize_upstream_icon_details,
 };
 use super::ollama_local_meta::{build_injected_ollama_local_details, ollama_local_base_id};
+use super::openai_meta::openai_model_details;
 use super::openrouter_meta::build_injected_openrouter_variant_details;
 use super::slots::{
     ThinkingVariant, assign_deterministic_placeholder_enums,
     assign_gemini_helium_placeholder_enums, assign_ollama_local_placeholder_enums,
-    assign_ollama_off_placeholder_enums, assign_opencode_go_placeholder_enums,
-    assign_openrouter_placeholder_enums, available_placeholder_slots, collect_used_model_enums,
-    ollama_default_thinking_suffix, ollama_local_default_thinking_suffix,
-    ollama_local_variants_for_model, ollama_variants_for_model, opencode_go_variants_for_model,
-    openrouter_default_thinking_suffix, openrouter_variants_for_model,
-    select_all_provider_models_for_available_slots, select_ollama_local_models,
-    select_opencode_go_models, select_openrouter_models, variants_for_model,
+    assign_ollama_off_placeholder_enums, assign_openai_responses_placeholder_enums,
+    assign_opencode_go_placeholder_enums, assign_openrouter_placeholder_enums,
+    available_placeholder_slots, collect_used_model_enums, ollama_default_thinking_suffix,
+    ollama_local_default_thinking_suffix, ollama_local_variants_for_model,
+    ollama_variants_for_model, opencode_go_variants_for_model, openrouter_default_thinking_suffix,
+    openrouter_variants_for_model, select_all_provider_models_for_available_slots,
+    select_ollama_local_models, select_opencode_go_models, select_openrouter_models,
+    variants_for_model,
 };
 
 const GEMINI_BACKEND_LABEL: &str = "AI Studio";
@@ -171,15 +172,6 @@ pub fn pretty_model_name(model_id: &str) -> String {
         .join(" ")
 }
 
-fn codex_supported_mime_types() -> Value {
-    json!({
-        "text/plain": true,
-        "image/png": true,
-        "image/jpeg": true,
-        "image/webp": true
-    })
-}
-
 fn pretty_codex_model_name(model_id: &str) -> String {
     if let Some(curated) = find_curated_codex_model(model_id) {
         return curated.display_name.to_string();
@@ -220,70 +212,6 @@ fn canonical_model_url(
         effort,
     );
     format!("gemini-api://{slug}")
-}
-
-fn build_injected_codex_variant_details(
-    raw_id: &str,
-    variant: &ThinkingVariant,
-    enum_name: &str,
-    display_name: &str,
-) -> Value {
-    let curated = find_curated_codex_model(raw_id);
-    let max_tokens = curated.map_or(FALLBACK_CODEX_CONTEXT_WINDOW, |m| m.context_window);
-    let max_output_tokens =
-        curated.map_or(FALLBACK_CODEX_MAX_OUTPUT_TOKENS, |m| m.max_output_tokens);
-    let compaction_window = curated.map_or_else(
-        || compute_compaction_window(max_tokens, max_output_tokens),
-        |m| m.compaction_window,
-    );
-
-    // Explicit Codex metadata: NEVER copy Gemini upstream templates or `modelExperimentIds`.
-    // Enable `supportsThoughtCirculation: true` so Antigravity circulates Codex's namespaced
-    // encrypted reasoning `thoughtSignature` (`agyc:codex:v1:...`) back across multi-turn chats.
-    let mut details_map = Map::new();
-    details_map.insert("model".to_string(), json!(enum_name));
-    details_map.insert("displayName".to_string(), json!(display_name));
-    details_map.insert(
-        "modelUrl".to_string(),
-        json!(canonical_model_url(
-            ProviderId::OpenAiCodex,
-            raw_id,
-            RoutingEffort::parse_wire(variant.suffix)
-        )),
-    );
-    details_map.insert("maxTokens".to_string(), json!(max_tokens));
-    details_map.insert("maxOutputTokens".to_string(), json!(max_output_tokens));
-    details_map.insert(
-        "supportsThinking".to_string(),
-        json!(variant.supports_thinking),
-    );
-    if let Some(level) = variant.thinking_level {
-        details_map.insert("thinkingLevel".to_string(), json!(level));
-    }
-    details_map.insert("supportsThoughtCirculation".to_string(), json!(true));
-    details_map.insert("supportsImages".to_string(), json!(true));
-    details_map.insert("supportsVideo".to_string(), json!(false));
-    details_map.insert("supportsPdf".to_string(), json!(false));
-    details_map.insert(
-        "supportedMimeTypes".to_string(),
-        codex_supported_mime_types(),
-    );
-    details_map.insert(
-        "apiProvider".to_string(),
-        json!("API_PROVIDER_GOOGLE_GEMINI"),
-    );
-    details_map.insert("modelProvider".to_string(), json!("MODEL_PROVIDER_GOOGLE"));
-    details_map.insert(
-        "toolFormatterType".to_string(),
-        json!("TOOL_FORMATTER_TYPE_NONE"),
-    );
-    details_map.insert(
-        "iconDetails".to_string(),
-        model_icon_details_json(ModelIconFamily::OpenAi),
-    );
-    details_map.insert("quotaInfo".to_string(), json!({ "remainingFraction": 1.0 }));
-    apply_compaction_window_override(&mut details_map, None, compaction_window);
-    Value::Object(details_map)
 }
 
 fn ollama_supported_mime_types(supports_vision: bool) -> Value {
@@ -1073,6 +1001,41 @@ pub fn merge_available_models_with_ollama_local(
     ollama_local_metadata: &HashMap<String, LocalOllamaModelInfo>,
     ollama_local_num_ctx: Option<u64>,
 ) -> Result<Vec<u8>, serde_json::Error> {
+    merge_picker_models(
+        upstream_body,
+        gemini_models,
+        gemini_default_model,
+        codex_models,
+        codex_default_model,
+        ollama_models,
+        ollama_default_model,
+        openrouter_models,
+        openrouter_metadata,
+        opencode_go_models,
+        ollama_local_models,
+        ollama_local_metadata,
+        ollama_local_num_ctx,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn merge_picker_models(
+    upstream_body: &[u8],
+    gemini_models: &[String],
+    gemini_default_model: &str,
+    codex_models: &[String],
+    codex_default_model: &str,
+    ollama_models: &[String],
+    ollama_default_model: &str,
+    openrouter_models: &[String],
+    openrouter_metadata: &HashMap<String, OpenRouterModelPriceRecord>,
+    opencode_go_models: &[String],
+    ollama_local_models: &[String],
+    ollama_local_metadata: &HashMap<String, LocalOllamaModelInfo>,
+    ollama_local_num_ctx: Option<u64>,
+    openai_responses: Option<&OpenAiResponsesConfig>,
+) -> Result<Vec<u8>, serde_json::Error> {
     let mut root: Value = serde_json::from_slice(upstream_body)?;
     let Some(root_obj) = root.as_object_mut() else {
         return serde_json::to_vec(&root);
@@ -1113,6 +1076,7 @@ pub fn merge_available_models_with_ollama_local(
 
     if selected_gemini.is_empty()
         && selected_codex.is_empty()
+        && openai_responses.is_none()
         && selected_ollama.is_empty()
         && selected_openrouter.is_empty()
         && selected_opencode_go.is_empty()
@@ -1233,8 +1197,18 @@ pub fn merge_available_models_with_ollama_local(
 
             let variant_id = format!("{base_id}-{}", variant.suffix);
             let display_name = format!("{display_base} ({})", variant.label_effort);
-            let details =
-                build_injected_codex_variant_details(raw_id, variant, enum_name, &display_name);
+            let details = openai_model_details(
+                raw_id,
+                enum_name,
+                &display_name,
+                canonical_model_url(
+                    ProviderId::OpenAiCodex,
+                    raw_id,
+                    RoutingEffort::parse_wire(variant.suffix),
+                ),
+                variant.supports_thinking,
+                variant.thinking_level,
+            );
 
             injected_model_ids.push(variant_id.clone());
             injected_details.push((variant_id, details));
@@ -1252,6 +1226,33 @@ pub fn merge_available_models_with_ollama_local(
                     "supportedThinkingLevels": level_entries
                 }),
             ));
+        }
+    }
+
+    if let Some(config) = openai_responses {
+        let slots = assign_openai_responses_placeholder_enums(&config.enabled_models, &used_enums);
+        for raw_id in &config.enabled_models {
+            let Some(enum_name) = slots.get(raw_id) else {
+                continue;
+            };
+            let slug = encode_routing_slug(
+                &CanonicalModelRef {
+                    provider: ProviderId::OpenAiResponses,
+                    upstream_model: raw_id.clone(),
+                },
+                None,
+            );
+            let id = format!("companion/{slug}");
+            let details = openai_model_details(
+                raw_id,
+                enum_name,
+                &format!("{raw_id} (OpenAI Responses)"),
+                format!("gemini-api://{slug}"),
+                config.thinking_level != OpenAiThinkingLevel::None,
+                None,
+            );
+            injected_model_ids.push(id.clone());
+            injected_details.push((id, details));
         }
     }
 

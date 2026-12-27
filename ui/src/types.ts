@@ -74,6 +74,17 @@ export interface RedactedCodexConfig {
   expires_at_ms: number | null;
 }
 
+export type OpenAIResponsesThinkingLevel = "auto" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+
+export interface RedactedOpenAIResponsesConfig {
+  base_url: string;
+  enabled_models: string[];
+  thinking_level: OpenAIResponsesThinkingLevel;
+  timeout_secs: number;
+  api_key_configured: boolean;
+  api_key_hint: string | null;
+}
+
 export interface RedactedOllamaConfig {
   base_url: string;
   default_model: string;
@@ -135,6 +146,7 @@ export interface RedactedConfig {
   providers: {
     gemini: RedactedGeminiConfig;
     codex: RedactedCodexConfig;
+    openai_responses?: RedactedOpenAIResponsesConfig;
     ollama: RedactedOllamaConfig;
     ollama_local?: RedactedOllamaLocalConfig;
     openrouter: RedactedOpenRouterConfig;
@@ -514,6 +526,14 @@ export interface CodexSettingsPatch {
   enabled_models?: string[];
 }
 
+export interface OpenAIResponsesSettingsPatch {
+  api_key?: ApiKeyPatch;
+  base_url?: string;
+  enabled_models?: string[];
+  thinking_level?: OpenAIResponsesThinkingLevel;
+  timeout_secs?: number;
+}
+
 export interface OllamaSettingsPatch {
   api_key?: ApiKeyPatch;
   enabled_models?: string[];
@@ -542,6 +562,7 @@ export interface SaveSettingsArgs {
       enabled_models?: string[];
     };
     codex?: CodexSettingsPatch;
+    openai_responses?: OpenAIResponsesSettingsPatch;
     ollama?: OllamaSettingsPatch;
     ollama_local?: OllamaLocalSettingsPatch;
     openrouter?: OpenRouterSettingsPatch;
@@ -622,6 +643,7 @@ export interface AppState {
   advFeedback: InlineFeedback | null;
   catalogRefreshReminder: CatalogRefreshReminder | null;
 
+  openaiResponsesBusy?: boolean;
   codexBusy: boolean;
   codexTesting: boolean;
   codexAuthorizeUrl: string | null;

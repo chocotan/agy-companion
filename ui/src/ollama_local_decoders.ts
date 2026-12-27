@@ -129,43 +129,7 @@ export function parseGetOllamaLocalModelsResult(raw: unknown): GetOllamaLocalMod
   };
 }
 
-function isLoopbackHost(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase();
-  return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
-}
-
-/** Client-side UX validation for Ollama Local server URL (server remains security authority). */
-export function validateOllamaLocalBaseUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return "Enter an Ollama server URL (for example http://127.0.0.1:11434).";
-  }
-  if (/[\s\x00-\x1f\x7f]/.test(trimmed)) {
-    return "Server URL must not contain spaces or control characters.";
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return "Enter a valid URL starting with http:// (localhost) or https://.";
-  }
-  if (parsed.username || parsed.password) {
-    return "Server URL must not contain embedded credentials.";
-  }
-  if (parsed.search || parsed.hash) {
-    return "Server URL must not include query parameters or fragments.";
-  }
-  if (parsed.protocol === "https:") {
-    return null;
-  }
-  if (parsed.protocol === "http:") {
-    if (isLoopbackHost(parsed.hostname)) {
-      return null;
-    }
-    return "Remote Ollama servers must use https:// (http:// is allowed only on localhost / 127.0.0.1).";
-  }
-  return "Server URL must use http:// (localhost) or https://.";
-}
+export { validateUpstreamBaseUrl as validateOllamaLocalBaseUrl } from "./provider_validation.ts";
 
 /** Client-side UX validation for optional `num_ctx` override (blank clears override). */
 export function validateOllamaLocalNumCtx(

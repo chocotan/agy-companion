@@ -47,7 +47,7 @@ Unified `agy-companion` binary wiring together the loopback proxy, Sidecar Web U
 | `src/doctor/checks_runtime.rs` | Config, `/health` probe, `GEMINI_API_KEY`/`GOOGLE_GEMINI_BASE_URL` env, and update-cache checks |
 | `src/doctor/format.rs` | Human-readable and JSON report formatters plus update-check age formatting |
 | `src/doctor/tests.rs` | Unit tests for `doctor` permissions, symlink/size guards, key redaction, multi-provider auth, and health probes |
-| `src/models.rs` | `customModelsConfig` generator emitting canonical `<provider_code>--<escaped>` slugs for enabled providers |
+| `src/models.rs` | `customModelsConfig` generator emitting canonical `<provider_code>--<escaped>` slugs for enabled providers, including endpoint-matched OpenAI Responses models |
 | `src/launch.rs` | `agy-companion launch` Hybrid Mode launcher with MCP env restoration |
 | `src/reopen/mod.rs` | Windows "Reopen with Companion" (`ReopenManager`, `reopen.lock`, ancestor walk, `launch --after-exit`) |
 | `src/reopen/windows.rs` | Native process-handle exit wait; hidden PowerShell for WMI discovery, helper creation and token-verified cancellation |

@@ -29,17 +29,18 @@ export interface ApiKeySectionConfig {
   replacePlaceholder: string;
   confirmClearPrompt: string;
   configuredFallbackText: string;
-  keyPortalUrl: string;
-  keyPortalDisplay: string;
+  keyPortalUrl?: string;
+  keyPortalDisplay?: string;
   getKeyVisibility: ApiKeyVisibilityMode;
   feedbackTarget: ApiKeyFeedbackTarget;
   headerExtras?: HTMLElement[];
-  onOpenExternalUrl: (url: string, displayUrl: string) => void;
+  fieldsBeforeKey?: HTMLElement;
+  onOpenExternalUrl?: (url: string, displayUrl: string) => void;
   onDraftChange: (draft: string) => void;
-  onOpenKeyEdit: () => void;
+  onOpenKeyEdit?: () => void;
   onCancelKeyEdit: () => void;
   onSaveKey: () => void;
-  onTestConnection: () => void;
+  onTestConnection?: () => void;
   onToggleClearConfirm: () => void;
   onCancelClear: () => void;
   onClearKey: () => void;
@@ -109,10 +110,12 @@ export function createApiKeySection(config: ApiKeySectionConfig): ApiKeySectionC
   const provActions = el("div", "prov-actions");
   const getKeyBtn = el("button", "lnk", "Get API key \u2197");
   getKeyBtn.type = "button";
-  getKeyBtn.title = config.keyPortalUrl;
-  getKeyBtn.addEventListener("click", () => {
-    config.onOpenExternalUrl(config.keyPortalUrl, config.keyPortalDisplay);
-  });
+  const { keyPortalUrl, keyPortalDisplay, onOpenExternalUrl } = config;
+  if (keyPortalUrl && onOpenExternalUrl) {
+    getKeyBtn.title = keyPortalUrl;
+    getKeyBtn.addEventListener("click", () => onOpenExternalUrl(keyPortalUrl, keyPortalDisplay ?? keyPortalUrl));
+    provActions.append(getKeyBtn);
+  }
 
   const testBtn = el("button", "btn btn-sm", "Test");
   testBtn.type = "button";
@@ -127,9 +130,18 @@ export function createApiKeySection(config: ApiKeySectionConfig): ApiKeySectionC
   clearBtn.type = "button";
   clearBtn.hidden = true;
 
-  provActions.append(getKeyBtn, testBtn, replaceBtn, clearBtn);
+  if (config.onTestConnection) {
+    testBtn.addEventListener("click", config.onTestConnection);
+    provActions.append(testBtn);
+  }
+  if (config.onOpenKeyEdit) {
+    replaceBtn.addEventListener("click", config.onOpenKeyEdit);
+    provActions.append(replaceBtn);
+  }
+  provActions.append(clearBtn);
   hdr.append(provId, provActions);
   card.append(hdr);
+  if (config.fieldsBeforeKey) card.append(config.fieldsBeforeKey);
 
   const keyRow = el("div", "key-row");
   const keyLabel = el("label", "visually-hidden", config.inputLabel);
@@ -168,8 +180,6 @@ export function createApiKeySection(config: ApiKeySectionConfig): ApiKeySectionC
   });
   saveBtn.addEventListener("click", () => config.onSaveKey());
   cancelKeyEditBtn.addEventListener("click", () => config.onCancelKeyEdit());
-  testBtn.addEventListener("click", () => config.onTestConnection());
-  replaceBtn.addEventListener("click", () => config.onOpenKeyEdit());
   clearBtn.addEventListener("click", () => config.onToggleClearConfirm());
 
   keyActRow.append(saveBtn, cancelKeyEditBtn);

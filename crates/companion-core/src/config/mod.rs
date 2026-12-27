@@ -7,10 +7,16 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 mod ollama_local;
+mod openai_responses;
 mod paths;
 mod raw;
 
 pub use ollama_local::{OllamaLocalConfig, OllamaLocalConfigPatch};
+pub(crate) use openai_responses::openai_responses_root;
+pub use openai_responses::{
+    DEFAULT_OPENAI_RESPONSES_BASE_URL, OpenAiResponsesConfig, OpenAiResponsesConfigPatch,
+    OpenAiThinkingLevel,
+};
 pub use paths::{
     CONFIG_PATH_ENV_VAR, default_config_path, default_data_dir, default_plugins_dir,
     default_usage_dir,
@@ -432,6 +438,8 @@ impl OpenCodeGoConfig {
 pub struct ProvidersConfig {
     pub gemini: GeminiConfig,
     pub codex: CodexConfig,
+    #[serde(default, skip_serializing_if = "OpenAiResponsesConfig::is_default")]
+    pub openai_responses: OpenAiResponsesConfig,
     pub ollama: OllamaConfig,
     #[serde(default, skip_serializing_if = "OllamaLocalConfig::is_default")]
     pub ollama_local: OllamaLocalConfig,
@@ -535,6 +543,7 @@ pub struct OpenRouterConfigPatch {
 pub struct ProvidersConfigPatch {
     pub gemini: Option<GeminiConfigPatch>,
     pub codex: Option<CodexConfigPatch>,
+    pub openai_responses: Option<OpenAiResponsesConfigPatch>,
     pub ollama: Option<OllamaConfigPatch>,
     pub ollama_local: Option<OllamaLocalConfigPatch>,
     pub openrouter: Option<OpenRouterConfigPatch>,
@@ -586,6 +595,7 @@ impl Config {
             validate_codex_model(model)?;
         }
         validate_upstream_url(&self.providers.codex.base_url)?;
+        self.providers.openai_responses.validate()?;
 
         validate_ollama_model(&self.providers.ollama.default_model)?;
         for model in &self.providers.ollama.enabled_models {
@@ -700,6 +710,7 @@ impl Config {
                     plan_type: codex_plan_type,
                     expires_at_ms: codex_expires_at_ms,
                 },
+                openai_responses: (&self.providers.openai_responses).into(),
                 ollama: RedactedOllamaConfig {
                     base_url: self.providers.ollama.base_url.clone(),
                     default_model: self.providers.ollama.default_model.clone(),
@@ -775,6 +786,8 @@ impl Config {
         let raw_openrouter_enabled = raw_cfg.providers.openrouter.enabled_models;
         let openrouter_enabled_models =
             normalize_enabled_openrouter_models(raw_openrouter_enabled.clone())?;
+        let mut openai_responses = raw_cfg.providers.openai_responses;
+        openai_responses.normalize()?;
         let mut opencode_go = raw_cfg.providers.opencode_go;
         opencode_go.enabled_models =
             crate::opencode_go::normalize_enabled_opencode_go_models(opencode_go.enabled_models)?;
@@ -802,6 +815,7 @@ impl Config {
                     enabled_models: codex_enabled_models,
                     timeout_secs: raw_cfg.providers.codex.timeout_secs,
                 },
+                openai_responses,
                 ollama: OllamaConfig {
                     base_url: raw_cfg.providers.ollama.base_url,
                     default_model: ollama_default_model,
@@ -932,6 +946,9 @@ impl Config {
                     }
                     next.providers.codex.timeout_secs = secs;
                 }
+            }
+            if let Some(responses) = providers.openai_responses {
+                next.providers.openai_responses.apply_patch(responses)?;
             }
             if let Some(opencode_go) = providers.opencode_go {
                 if let Some(raw_models) = opencode_go.enabled_models {

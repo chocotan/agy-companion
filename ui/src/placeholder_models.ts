@@ -22,6 +22,7 @@ export const OPENROUTER_DEEPSEEK_V4_1_FLASH_SNAPSHOT_IDS: ReadonlySet<string> = 
 export const PICKER_PROVIDER_SUFFIXES: ReadonlyArray<string> = [
   " (AI Studio)",
   " (Codex)",
+  " (OpenAI Responses)",
   " (Ollama)",
   " (Ollama Local)",
   " (OpenRouter)",

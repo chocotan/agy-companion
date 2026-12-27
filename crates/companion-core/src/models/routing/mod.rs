@@ -16,6 +16,7 @@ pub const MAX_ROUTING_SLUG_LEN: usize = 256;
 pub enum ProviderId {
     Gemini,
     OpenAiCodex,
+    OpenAiResponses,
     Ollama,
     OllamaLocal,
     OpenRouter,
@@ -27,6 +28,7 @@ impl ProviderId {
         match self {
             Self::Gemini => "gemini",
             Self::OpenAiCodex => "codex",
+            Self::OpenAiResponses => "openai",
             Self::Ollama => "ollama",
             Self::OllamaLocal => "olocal",
             Self::OpenRouter => "or",
@@ -38,6 +40,7 @@ impl ProviderId {
         match prefix {
             "gemini" => Some(Self::Gemini),
             "codex" => Some(Self::OpenAiCodex),
+            "openai" => Some(Self::OpenAiResponses),
             "ollama" => Some(Self::Ollama),
             "olocal" => Some(Self::OllamaLocal),
             "or" => Some(Self::OpenRouter),
@@ -50,6 +53,7 @@ impl ProviderId {
         match self {
             Self::Gemini => "gemini",
             Self::OpenAiCodex => "openai-codex",
+            Self::OpenAiResponses => "openai-responses",
             Self::Ollama => "ollama",
             Self::OllamaLocal => "ollama-local",
             Self::OpenRouter => "openrouter",
@@ -61,6 +65,7 @@ impl ProviderId {
         match provider {
             "gemini" => Some(Self::Gemini),
             "openai-codex" | "codex" => Some(Self::OpenAiCodex),
+            "openai-responses" => Some(Self::OpenAiResponses),
             "ollama" => Some(Self::Ollama),
             "ollama-local" => Some(Self::OllamaLocal),
             "openrouter" => Some(Self::OpenRouter),
@@ -253,6 +258,21 @@ fn validate_routing_upstream(provider: ProviderId, upstream: &str) -> Result<(),
             .map_err(|e| RoutingSlugError::InvalidUpstreamModel(e.to_string())),
         ProviderId::OpenCodeGo => validate_opencode_go_model(upstream)
             .map_err(|e| RoutingSlugError::InvalidUpstreamModel(e.to_string())),
+        ProviderId::OpenAiResponses => {
+            if upstream.len() > super::MAX_MODEL_ID_LEN
+                || !upstream.bytes().all(|b| {
+                    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':' | b'/')
+                })
+                || upstream
+                    .split('/')
+                    .any(|part| part.is_empty() || part == ".")
+            {
+                return Err(RoutingSlugError::InvalidUpstreamModel(
+                    "OpenAI Responses model ID must be 1..=128 ASCII characters [a-zA-Z0-9._:/-] without empty or dot path segments".into(),
+                ));
+            }
+            Ok(())
+        }
         ProviderId::OpenAiCodex => {
             if upstream.contains('/') {
                 return Err(RoutingSlugError::InvalidUpstreamModel(
