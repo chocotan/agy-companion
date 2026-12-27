@@ -542,6 +542,10 @@ export function mountApp(options?: MountAppOptions): MountedApp | null {
         settingsView.clearOllamaKeyInputDom();
       }
     }
+    if (prevSnap?.config.providers.openai_responses?.api_key_configured &&
+        !snap.config.providers.openai_responses?.api_key_configured) {
+      settingsView.clearOpenAIResponsesKeyInputDom();
+    }
     const isOpenRouterConfigured = snap.config.providers.openrouter.api_key_configured === true;
     if (!isOpenRouterConfigured) {
       state.openrouterKeyEditOpen = false;

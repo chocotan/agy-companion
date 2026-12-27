@@ -4,6 +4,8 @@ All notable changes to Antigravity Companion are documented in this file.
 
 ## [Unreleased]
 
+- **OpenAI Responses** — Use an API key independently of ChatGPT sign-in. Set the endpoint, model IDs and thinking level in Settings.
+
 ## [1.0.0] - 2026-12-26
 
 First stable `1.0` release of Antigravity Companion — connecting six providers (**ChatGPT Codex**, **Ollama Cloud**, **Local Ollama**, **OpenRouter**, **OpenCode Go**, and **Google AI Studio / Gemini API**) with live **Monitor | Usage | Settings** sidecar tracking, `/lead-worker` delegation, and read-only MCP quota tooling.

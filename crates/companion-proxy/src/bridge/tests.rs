@@ -244,7 +244,7 @@ async fn bridge_provider_status_auth_methods_query_and_security_headers() {
         let body = fetch_provider_status_json(&app, TEST_BRIDGE_TOKEN, query, None).await;
         let providers = body["providers"].as_object().expect("providers map");
         if expect_unconfigured {
-            assert_eq!(providers.len(), 7, "query={query:?}");
+            assert_eq!(providers.len(), 8, "query={query:?}");
         } else {
             assert_eq!(providers.len(), 0, "query={query:?}");
         }
@@ -1230,7 +1230,7 @@ async fn backward_clock_jump_marks_quota_stale_across_codex_openrouter_and_ollam
 }
 
 #[tokio::test]
-async fn include_unconfigured_emits_all_seven_providers_and_unauthenticated_ocgo_ignores_sidecar() {
+async fn include_unconfigured_emits_all_providers_and_unauthenticated_ocgo_ignores_sidecar() {
     let now_ms = crate::bridge::status::current_epoch_ms();
     let now_s = now_ms / 1_000;
     let fetcher: SidecarSnapshotFetcher = Arc::new(move |_| {
@@ -1283,10 +1283,11 @@ async fn include_unconfigured_emits_all_seven_providers_and_unauthenticated_ocgo
     .await;
 
     let providers = status["providers"].as_object().expect("providers map");
-    assert_eq!(providers.len(), 7);
+    assert_eq!(providers.len(), 8);
     for name in [
         "antigravity",
         "openai-codex",
+        "openai-responses",
         "opencode-go",
         "openrouter",
         "ollama",

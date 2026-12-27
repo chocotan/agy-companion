@@ -10,6 +10,7 @@ mod client;
 pub(crate) mod icons;
 mod metadata;
 mod ollama_local_meta;
+mod openai_meta;
 mod openrouter_meta;
 mod routing;
 mod slots;
@@ -17,6 +18,7 @@ mod slots;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use catalog::merge_picker_models;
 pub use catalog::{
     merge_available_models, merge_available_models_all_providers,
     merge_available_models_multi_provider, merge_available_models_with_ollama_local,

@@ -10,6 +10,7 @@ import type {
   RedactedConfig,
   RedactedOllamaConfig,
   RedactedOllamaLocalConfig,
+  RedactedOpenAIResponsesConfig,
   RedactedOpenCodeGoConfig,
   RedactedOpenRouterConfig,
 } from "./types.ts";
@@ -392,6 +393,15 @@ export const DEFAULT_OPENROUTER_MODEL_PRESETS: ReadonlyArray<ModelPreset> =
     short_label: m.label,
   }));
 
+export const DEFAULT_OPENAI_RESPONSES_CONFIG: RedactedOpenAIResponsesConfig = {
+  base_url: "https://api.openai.com/v1",
+  enabled_models: [],
+  thinking_level: "auto",
+  timeout_secs: 900,
+  api_key_configured: false,
+  api_key_hint: null,
+};
+
 export const DEFAULT_OPENROUTER_CONFIG: RedactedOpenRouterConfig = {
   base_url: "https://openrouter.ai/api/v1",
   api_key_configured: false,
@@ -439,6 +449,7 @@ export const DEFAULT_CONFIG: RedactedConfig = {
       ...DEFAULT_CODEX_CONFIG,
       enabled_models: [...DEFAULT_ENABLED_CODEX_MODELS],
     },
+    openai_responses: { ...DEFAULT_OPENAI_RESPONSES_CONFIG, enabled_models: [] },
     ollama: {
       ...DEFAULT_OLLAMA_CONFIG,
       enabled_models: [...DEFAULT_ENABLED_OLLAMA_MODELS],

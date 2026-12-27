@@ -13,6 +13,7 @@ import { createOllamaLimitsView } from "./codex_limits.ts";
 import { createCodexSettingsCard } from "./codex_settings.ts";
 import { el, type TooltipController } from "./dom.ts";
 import { createOllamaLocalSettingsCard } from "./ollama_local_settings.ts";
+import { createOpenAIResponsesCard } from "./openai_responses_settings.ts";
 import {
   createOpenCodeGoCard,
   type OpenCodeGoCardController,
@@ -45,6 +46,7 @@ export interface SettingsViewController {
   clearKeyInputDom: () => void;
   focusKeyInput: () => void;
   clearCodexManualInputDom: () => void;
+  clearOpenAIResponsesKeyInputDom: () => void;
   clearOllamaKeyInputDom: () => void;
   focusOllamaKeyInput: () => void;
   clearOpenRouterKeyInputDom: () => void;
@@ -102,7 +104,8 @@ export function createSettingsView(deps: SettingsViewDeps): SettingsViewControll
 
   // Provider 2: OpenAI Codex (ChatGPT OAuth)
   const codexCard = createCodexSettingsCard(providers.codex, tooltip);
-  providerStack.append(codexCard.root);
+  const openaiResponses = createOpenAIResponsesCard(providers.saveOpenAIResponses);
+  providerStack.append(codexCard.root, openaiResponses.root);
 
   // Provider 3: Ollama Cloud
   const ollamaKeySection = createApiKeySection({
@@ -196,6 +199,7 @@ export function createSettingsView(deps: SettingsViewDeps): SettingsViewControll
       sidecarHealthy ? snap?.antigravity_subscription_state : null,
     );
     codexCard.update(state, writeBusy);
+    openaiResponses.update(state, writeBusy);
 
     const ollama = snap?.config.providers.ollama;
     const ollamaConfigured = ollama?.api_key_configured === true;
@@ -244,6 +248,7 @@ export function createSettingsView(deps: SettingsViewDeps): SettingsViewControll
     clearKeyInputDom: () => geminiKeySection.clearKeyInputDom(),
     focusKeyInput: () => geminiKeySection.focusKeyInput(),
     clearCodexManualInputDom: () => codexCard.clearManualInputDom(),
+    clearOpenAIResponsesKeyInputDom: openaiResponses.clearKeyInputDom,
     clearOllamaKeyInputDom: () => ollamaKeySection.clearKeyInputDom(),
     focusOllamaKeyInput: () => ollamaKeySection.focusKeyInput(),
     clearOpenRouterKeyInputDom: () => openRouterCard.clearKeyInputDom(),
@@ -253,6 +258,7 @@ export function createSettingsView(deps: SettingsViewDeps): SettingsViewControll
       antigravityCard.destroy();
       geminiChipStrip.destroy();
       codexCard.destroy();
+      openaiResponses.clearKeyInputDom();
       ollamaChipStrip.destroy();
       ollamaLimitsView.destroy();
       openRouterCard.destroy();

@@ -224,5 +224,26 @@ pub(super) async fn list_models_handler(
         }
     }
 
+    if let Some(config) = active.configured_openai_responses().await {
+        for model in &config.enabled_models {
+            let slug = encode_routing_slug(
+                &CanonicalModelRef {
+                    provider: ProviderId::OpenAiResponses,
+                    upstream_model: model.clone(),
+                },
+                None,
+            );
+            catalog.models.push(GeminiModelInfo {
+                name: format!("models/{slug}"),
+                display_name: Some(format!("{model} (OpenAI Responses)")),
+                description: None,
+                input_token_limit: None,
+                output_token_limit: None,
+                supported_generation_methods: vec!["generateContent".to_string()],
+                thinking: Some(config.thinking_level != companion_core::OpenAiThinkingLevel::None),
+            });
+        }
+    }
+
     Json(catalog).into_response()
 }

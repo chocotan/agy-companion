@@ -9,6 +9,7 @@ pub mod gemini;
 pub mod http_client;
 pub mod ls_client;
 pub mod ollama;
+mod openai_responses;
 pub mod opencode_go;
 pub mod openrouter;
 pub mod probe_client;
@@ -113,6 +114,7 @@ pub use ollama::{
     sanitize_ollama_error_json, synthesize_ollama_response_id, translate_gemini_to_ollama_request,
     translate_ollama_unary_response,
 };
+pub use openai_responses::OpenAiResponsesProvider;
 pub use opencode_go::{
     OPENCODE_GO_NOT_AUTHENTICATED_MSG, OPENCODE_GO_USAGE_ERROR_TTL, OPENCODE_GO_USAGE_TTL,
     OpenCodeGoProvider, OpenCodeGoUsage, OpenCodeGoUsageCache, OpenCodeGoUsageSnapshot,

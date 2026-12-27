@@ -1177,11 +1177,14 @@ fn models_json_appends_ollama_models_only_when_auth_ollama_exists() {
 
 #[test]
 fn models_json_emits_canonical_or_and_ocgo_routing_slugs_with_bare_labels() {
-    use companion_core::{OpenCodeGoCredentials, OpenRouterCredentials, SecretString};
+    use companion_core::{
+        OpenAiResponsesCredentials, OpenCodeGoCredentials, OpenRouterCredentials, SecretString,
+    };
 
     let temp = TempDir::new().expect("tempdir");
     let cfg_path = temp.path().join("config.json");
     let mut cfg = Config::default();
+    cfg.providers.openai_responses.enabled_models = vec!["team/model:tag".to_string()];
     cfg.providers.openrouter.enabled_models = vec!["anthropic/claude-sonnet-5.5".to_string()];
     cfg.providers.opencode_go.enabled_models =
         vec!["deepseek-v4.1-flash".to_string(), "qwen4-max".to_string()];
@@ -1193,6 +1196,15 @@ fn models_json_emits_canonical_or_and_ocgo_routing_slugs_with_bare_labels() {
             "sk-or-v1-cli-models-secret",
         )))
         .expect("save openrouter auth");
+    store
+        .save_openai_responses(
+            &OpenAiResponsesCredentials::parse(
+                "sk-responses-cli-test",
+                &cfg.providers.openai_responses.base_url,
+            )
+            .unwrap(),
+        )
+        .unwrap();
     store
         .save_opencode_go(&OpenCodeGoCredentials::parse("sk-ocgo-cli-models-secret").unwrap())
         .expect("save opencode_go auth");
@@ -1210,6 +1222,8 @@ fn models_json_emits_canonical_or_and_ocgo_routing_slugs_with_bare_labels() {
     assert!(!stderr.contains("sk-or-v1-cli-models-secret"));
     assert!(!stdout.contains("sk-ocgo-cli-models-secret"));
     assert!(!stderr.contains("sk-ocgo-cli-models-secret"));
+    assert!(!stdout.contains("sk-responses-cli-test"));
+    assert!(!stderr.contains("sk-responses-cli-test"));
 
     let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid json");
     let models = parsed["customModelsConfig"]["customModels"]
@@ -1240,6 +1254,10 @@ fn models_json_emits_canonical_or_and_ocgo_routing_slugs_with_bare_labels() {
     assert!(pairs.contains(&(
         "gemini-api://http://127.0.0.1:5252/models/ocgo--deepseek-v4.1-flash",
         "Antigravity Companion (deepseek-v4.1-flash)",
+    )));
+    assert!(pairs.contains(&(
+        "gemini-api://http://127.0.0.1:5252/models/openai--team~smodel~ctag",
+        "team/model:tag (OpenAI Responses)",
     )));
     assert!(pairs.contains(&(
         "gemini-api://http://127.0.0.1:5252/models/ocgo--qwen4-max",

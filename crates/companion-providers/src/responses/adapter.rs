@@ -95,6 +95,7 @@ impl<D: ResponsesDialect> ResponsesAdapter<D> {
         let connect_timeout = timeout.min(OUTBOUND_MAX_CONNECT_TIMEOUT);
         let is_loopback = is_loopback_url(&base_url);
         let h2_keep_alive = dialect.http2_keep_alive();
+        let transport_retries = dialect.supports_transport_retries();
 
         let client = RotatingHttpClient::new(wake_detector, move || {
             let mut builder = reqwest::Client::builder()
@@ -105,6 +106,9 @@ impl<D: ResponsesDialect> ResponsesAdapter<D> {
                 .redirect(reqwest::redirect::Policy::none())
                 .user_agent(OUTBOUND_USER_AGENT);
 
+            if !transport_retries {
+                builder = builder.retry(reqwest::retry::never());
+            }
             if let Some((interval, keepalive_timeout)) = h2_keep_alive {
                 builder = builder
                     .http2_keep_alive_interval(interval)
@@ -200,7 +204,7 @@ impl<D: ResponsesDialect> ResponsesAdapter<D> {
     }
 
     /// Sends a pre-serialized Responses API JSON body to `self.responses_url`, invoking dialect
-    /// auth preparation, pre-commit connect retry (when `timeout_override` is `None`), passive
+    /// auth preparation, optional pre-commit connect retry for inference, passive
     /// `on_response` observation, and an optional single 401 refresh retry when enabled by the
     /// dialect.
     pub async fn send_raw_request(
@@ -308,6 +312,9 @@ impl<D: ResponsesDialect> ResponsesAdapter<D> {
                 .header(header::ACCEPT, HeaderValue::from_static(accept))
                 .body(body.clone());
 
+            if let Some(timeout) = timeout_override {
+                builder = builder.timeout(timeout);
+            }
             for (name, value) in &headers {
                 builder = builder.header(name, value.clone());
             }
@@ -340,20 +347,8 @@ impl<D: ResponsesDialect> ResponsesAdapter<D> {
             );
         }
 
-        // Gate Layer 3 connect retry strictly on inference (`timeout_override.is_none()`) so
-        // `health_check()` probes fail fast on closed ports without sleeping.
-        let response = if let Some(timeout) = timeout_override {
-            build_request()
-                .timeout(timeout)
-                .send()
-                .await
-                .map_err(|err| {
-                    let sanitized = sanitize_responses_reqwest_error(err, provider_display);
-                    #[cfg(feature = "dev-debug")]
-                    crate::dev_debug::record_upstream_error(&sanitized.to_string());
-                    sanitized
-                })?
-        } else {
+        // Health probes with an explicit timeout always fail fast on connect errors.
+        let response = if timeout_override.is_none() && self.dialect.supports_transport_retries() {
             let wake_epoch = self.client.wake_detector().check_and_advance();
             send_with_connect_retry(
                 build_request,
@@ -364,13 +359,16 @@ impl<D: ResponsesDialect> ResponsesAdapter<D> {
                 self.timeout,
             )
             .await
-            .map_err(|err| {
-                let sanitized = sanitize_responses_reqwest_error(err.error, provider_display);
-                #[cfg(feature = "dev-debug")]
-                crate::dev_debug::record_upstream_error(&sanitized.to_string());
-                sanitized
-            })?
-        };
+            .map_err(|err| err.error)
+        } else {
+            build_request().send().await
+        }
+        .map_err(|err| {
+            let sanitized = sanitize_responses_reqwest_error(err, provider_display);
+            #[cfg(feature = "dev-debug")]
+            crate::dev_debug::record_upstream_error(&sanitized.to_string());
+            sanitized
+        })?;
 
         self.dialect
             .on_response(response.status().as_u16(), response.headers(), context);

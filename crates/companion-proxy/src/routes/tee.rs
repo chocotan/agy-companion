@@ -18,6 +18,7 @@ pub const DEFAULT_MAX_JSON_TEE_BYTES: usize = 8 * 1024 * 1024;
 pub(super) enum UsageOrigin {
     GeminiProxy,
     CodexProxy,
+    OpenAiResponsesProxy,
     OllamaProxy,
     OllamaLocalProxy,
     OpenRouterProxy,
@@ -30,6 +31,7 @@ impl UsageOrigin {
         match self {
             Self::GeminiProxy => "gemini",
             Self::CodexProxy => "openai-codex",
+            Self::OpenAiResponsesProxy => "openai-responses",
             Self::OllamaProxy => "ollama",
             Self::OllamaLocalProxy => "ollama-local",
             Self::OpenRouterProxy => "openrouter",
@@ -42,6 +44,7 @@ impl UsageOrigin {
         match self {
             Self::GeminiProxy
             | Self::CodexProxy
+            | Self::OpenAiResponsesProxy
             | Self::OllamaProxy
             | Self::OllamaLocalProxy
             | Self::OpenRouterProxy
@@ -287,6 +290,9 @@ impl Stream for UsageTeeStream {
                             }
                             UsageOrigin::OpenRouterProxy => {
                                 UsageEvent::from_openrouter(&this.model, &usage, latency_ms)
+                            }
+                            UsageOrigin::OpenAiResponsesProxy => {
+                                UsageEvent::from_openai_responses(&this.model, &usage, latency_ms)
                             }
                             UsageOrigin::OpenCodeGoProxy => {
                                 UsageEvent::from_opencode_go(&this.model, &usage, latency_ms)

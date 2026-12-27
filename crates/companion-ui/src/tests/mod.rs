@@ -27,6 +27,7 @@ use crate::*;
 mod codex;
 mod ollama;
 mod ollama_local;
+mod openai_responses;
 mod openrouter;
 mod settings_and_core;
 mod subscription;

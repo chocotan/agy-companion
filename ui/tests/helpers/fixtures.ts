@@ -150,6 +150,7 @@ export function createSettingsHarness(env: FakeDomEnv) {
         onEnableProxy: () => calls.push("enableProxy"),
       },
       providers: {
+        saveOpenAIResponses: () => calls.push("saveOpenAIResponses"),
         gemini: {
           onOpenExternalUrl: (url) => calls.push(`open:${url}`),
           onDraftChange: (d) => calls.push(`draft:${d}`),

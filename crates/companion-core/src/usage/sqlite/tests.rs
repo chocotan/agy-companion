@@ -2718,6 +2718,30 @@ fn repair_root_for_conversation_fills_null_roots_once_and_only_for_that_conversa
 }
 
 #[test]
+fn openai_responses_usage_preserves_literal_ids_across_startup_normalization() {
+    let tmp = TempDir::new().unwrap();
+    let sink = SqliteUsageSink::new(tmp.path()).unwrap();
+    let names = [
+        "custom-high",
+        "team/model:tag",
+        "530",
+        "models/other-tiered",
+    ];
+    for name in names {
+        let mut event = sample_event("2026-11-22T10:05:00Z", name);
+        event.provider = "openai-responses".into();
+        event.model = name.into();
+        sink.record(event);
+    }
+    assert_eq!(sink.normalize_historical_rows().unwrap(), 0);
+    let events = sink.read_all_events().unwrap();
+    assert_eq!(
+        events.iter().map(|e| e.model.as_str()).collect::<Vec<_>>(),
+        names
+    );
+}
+
+#[test]
 fn historical_db_normalization_migrates_ocgo_only_db_to_opencode_go() {
     let tmp = TempDir::new().expect("temp dir");
     let db_dir = tmp.path().join("usage");

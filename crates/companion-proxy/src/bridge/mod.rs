@@ -19,8 +19,8 @@ use status::execute_provider_status;
 pub use crate::activity::TelemetryProvider;
 pub use crate::stats::ProviderErrorSnapshot;
 pub use status::{
-    build_codex_status, build_gemini_status, build_ollama_local_status, build_ollama_status,
-    build_opencode_go_status, build_openrouter_status,
+    build_api_key_status as build_gemini_status, build_codex_status, build_ollama_local_status,
+    build_ollama_status, build_opencode_go_status, build_openrouter_status,
 };
 pub use types::{
     AntigravityGroupStatus, AntigravityQuotaBucket, AntigravityQuotaGroup,

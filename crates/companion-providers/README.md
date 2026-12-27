@@ -26,6 +26,7 @@ Upstream LLM provider adapters, translators, Language Server RPC client, and loo
 | `src/gemini/sse.rs` | `GeminiSseTranslator` & `GeminiSseByteStream` (zero-copy fast-path, `agyc:aistudio:v1:` wrap, `> 1 MiB` usage split) |
 | `src/gemini/url.rs` | `EnvKeySource`, upstream URL normalization, SSRF/HTTPS/no-redirect guards (`S3`), and `?key=` stripping |
 | `src/gemini/tests.rs` | Unit & mock-HTTP tests for `GeminiAdapter<AiStudioDialect>`, dialect, reasoning, request, SSE/unary, and URLs |
+| `src/openai_responses/mod.rs` | `OpenAiResponsesProvider` (shared Responses adapter, custom endpoint and model list, API key, configured effort) |
 | `src/codex/mod.rs` | Codex module facade wiring `auth`, `provider`, `translate`, and `resilience_tests` |
 | `src/codex/auth/mod.rs` | `CodexAuthManager` OAuth 2.0 + PKCE S256 login, S3 issuer checks, token exchange, and cross-process refresh lock |
 | `src/codex/auth/callback.rs` | Loopback `127.0.0.1` callback listener (`S1`), static HTML responses, teardown, and 4-form manual paste parser |

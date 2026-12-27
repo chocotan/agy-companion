@@ -139,6 +139,87 @@ fn gemini_credentials_disk_load_validation_schema_and_placeholder_quarantine() {
 }
 
 #[test]
+fn openai_responses_credentials_bind_key_to_validated_root_across_stores() {
+    let root = "https://gateway.example/deploy/v1";
+    let secret = "sk-test-do-not-display-1234";
+    let creds = OpenAiResponsesCredentials::parse(secret, &format!("{root}/responses/")).unwrap();
+    let host_only = OpenAiResponsesCredentials::parse(secret, "https://responses").unwrap();
+    assert!(host_only.matches_base_url("https://responses/responses/"));
+    assert!(!host_only.matches_base_url("https://responses.example"));
+    assert!(creds.matches_base_url(root));
+    assert!(creds.matches_base_url(&format!("{root}/")));
+    for other in [
+        "https://gateway.example/v1",
+        "https://other.example/deploy/v1",
+        "https://gateway.example/deploy/v1?key=test",
+    ] {
+        assert!(!creds.matches_base_url(other));
+    }
+    assert!(!format!("{creds:?}").contains("do-not-display"));
+    assert_eq!(creds.api_key_hint().as_deref(), Some("sk-t...1234"));
+    for bad in [
+        "",
+        "bad key",
+        "bad\nkey",
+        PROXY_PLACEHOLDER_API_KEY,
+        &"x".repeat(MAX_BEARER_API_KEY_BYTES + 1),
+    ] {
+        assert!(OpenAiResponsesCredentials::parse(bad, root).is_err());
+    }
+    assert!(OpenAiResponsesCredentials::parse(secret, "http://gateway.example/v1").is_err());
+    let tmp = TempDir::new().unwrap();
+    let file = FileAuthStore::for_config_path(&tmp.path().join("config.json")).unwrap();
+    let path = tmp.path().join("auth/openai-responses.json");
+    assert_eq!(file.openai_responses_path(), path);
+    let memory = MemoryAuthStore::new();
+    for store in [&memory as &dyn AuthStore, &file] {
+        assert!(store.load_openai_responses().unwrap().is_none());
+        store.save_openai_responses(&creds).unwrap();
+        assert_eq!(
+            store.load_openai_responses().unwrap().as_ref(),
+            Some(&creds)
+        );
+        store.clear_openai_responses().unwrap();
+        store.clear_openai_responses().unwrap();
+        assert!(store.load_openai_responses().unwrap().is_none());
+    }
+    file.save_openai_responses(&creds).unwrap();
+    let on_disk: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(on_disk["base_url"], root);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            fs::metadata(path.parent().unwrap())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+    }
+    for invalid in [
+        serde_json::json!({"api_key": secret}),
+        serde_json::json!({"base_url":"https://user@example.org", "api_key":secret}),
+        serde_json::json!({"schema_version":2, "base_url":root, "api_key":secret}),
+    ] {
+        fs::write(&path, invalid.to_string()).unwrap();
+        let error = file.load_openai_responses().unwrap_err();
+        assert!(!format!("{error:?}").contains(secret));
+    }
+    fs::write(
+        &path,
+        serde_json::json!({"base_url":root, "api_key":PROXY_PLACEHOLDER_API_KEY}).to_string(),
+    )
+    .unwrap();
+    assert!(file.load_openai_responses().unwrap().is_none());
+}
+
+#[test]
 fn file_auth_store_roundtrip_permissions_and_idempotent_clear() {
     let tmp = TempDir::new().expect("temp dir");
     let cfg_path = tmp.path().join("agy-companion").join("config.json");
@@ -401,6 +482,21 @@ fn file_auth_store_rejects_oversized_non_regular_and_symlinks_fail_closed() {
             ),
             Err(FsError::SymlinkRejected { .. })
         ));
+        let responses_path = victim_dir.join(OPENAI_RESPONSES_AUTH_FILENAME);
+        fs::write(&responses_path, victim_sentinel).unwrap();
+        let responses =
+            OpenAiResponsesCredentials::parse("test-key", "https://example.org/v1").unwrap();
+        for result in [
+            sym_dir_store.load_openai_responses().map(|_| ()),
+            sym_dir_store.save_openai_responses(&responses),
+            sym_dir_store.clear_openai_responses(),
+        ] {
+            assert!(matches!(
+                result,
+                Err(CoreError::Fs(FsError::SymlinkRejected { .. }))
+            ));
+        }
+        assert_eq!(fs::read_to_string(responses_path).unwrap(), victim_sentinel);
         assert_eq!(fs::read_to_string(&victim_in_dir).unwrap(), victim_sentinel);
 
         // 7. FIFO at gemini.json rejected without blocking

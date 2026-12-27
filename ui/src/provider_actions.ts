@@ -48,6 +48,7 @@ import type {
   AppState,
   CuratedModelInfo,
   InlineFeedback,
+  OpenAIResponsesSettingsPatch,
   SaveSettingsArgs,
   SettingsSnapshot,
 } from "./types.ts";
@@ -60,6 +61,7 @@ export interface ProviderActionSet {
   ollamaLocal: OllamaLocalSettingsActions;
   openrouter: OpenRouterSettingsActions;
   codex: CodexSettingsActions;
+  saveOpenAIResponses: (patch: OpenAIResponsesSettingsPatch, done: (error: string | null) => void) => void;
 }
 
 export interface ProviderActionsDeps {
@@ -1051,6 +1053,29 @@ export function createProviderActions(deps: ProviderActionsDeps): ProviderAction
     ollamaLocal: ollamaLocalCtrl,
     openrouter,
     codex,
+    saveOpenAIResponses: async (patch, done) => {
+      if (!state.connected || state.standalone || isWriteInFlight(state)) return;
+      state.openaiResponsesBusy = true;
+      state.snapshotEpoch += 1;
+      deps.renderAll();
+      const args = { providers: { openai_responses: patch } };
+      const outcome = await deps.callTool("save_settings", args, parseSettingsSnapshot);
+      state.openaiResponsesBusy = false;
+      state.snapshotEpoch += 1;
+      if (deps.isDestroyed()) return;
+      done(outcome.ok ? null : outcome.error);
+      if (!outcome.ok) return deps.renderAll();
+
+      const activeModels = (snapshot: SettingsSnapshot | null) => {
+        const cfg = snapshot?.config.providers.openai_responses;
+        return cfg?.api_key_configured ? cfg.enabled_models.join(",") : "";
+      };
+      if (activeModels(state.snapshot) !== activeModels(outcome.data)) {
+        state.catalogRefreshReminder = createCatalogRefreshReminder(state.snapshot, outcome.data, Date.now());
+      }
+      deps.applySnapshot(outcome.data);
+      deps.showToast(patch.api_key === "clear" ? "Key cleared" : "Settings saved");
+    },
     loadOpenRouterKeyStatus,
     loadOpenRouterCatalog,
     loadOllamaLocalModels: ollamaLocalCtrl.loadModels,

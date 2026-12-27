@@ -572,11 +572,27 @@ fn truncate_usage_model_id(s: &str) -> String {
 }
 
 /// Normalizes a model identifier for usage storage/read/stats according to its `provider`:
+/// - For `"openai-responses"`, only decode this provider's routing slug. Bare IDs can legitimately
+///   contain slashes, tags and suffixes such as `-high` that other providers would strip.
 /// - For `"opencode-go"`, strips `gemini-api://`/`companion/`/`models/` wrappers, decodes canonical
 ///   `ocgo--<escaped>[~e<effort>]` slugs, and strips legacy `ocgo-` prefixes (+ picker effort
 ///   suffixes only when `ocgo-` prefixed), while preserving bare upstream IDs like `"qwen4-max"`.
 /// - For all other providers, delegates to [`canonicalize_usage_model_or_display`].
 pub fn canonicalize_usage_model_for_provider(provider: &str, raw: &str) -> String {
+    if provider == "openai-responses" {
+        let raw = raw.trim();
+        let slug = raw
+            .strip_prefix("gemini-api://")
+            .or_else(|| raw.strip_prefix("companion/"))
+            .or_else(|| raw.strip_prefix("models/"))
+            .unwrap_or(raw);
+        if slug.starts_with("openai--")
+            && let Ok(routed) = crate::models::parse_routing_slug(slug)
+        {
+            return routed.target.upstream_model;
+        }
+        return crate::models::sanitize_model_id(raw);
+    }
     if provider == "ollama-local" {
         let trimmed = raw.trim();
         if trimmed.contains(' ')
@@ -731,6 +747,14 @@ impl UsageEvent {
         latency_ms: u64,
     ) -> Self {
         Self::from_parts("openai-codex", "proxy", model, usage, latency_ms)
+    }
+
+    pub fn from_openai_responses(
+        model: impl Into<String>,
+        usage: &GeminiUsageMetadata,
+        latency_ms: u64,
+    ) -> Self {
+        Self::from_parts("openai-responses", "proxy", model, usage, latency_ms)
     }
 
     pub fn from_ollama(
@@ -1561,6 +1585,24 @@ mod tests {
         assert_eq!(
             UsageEvent::from_antigravity_builtin("\x07 \x08", &usage, 10).model,
             "unknown"
+        );
+
+        for (raw, expected) in [
+            ("gpt-6.2-sol-high", "gpt-6.2-sol-high"),
+            ("team/custom:tag", "team/custom:tag"),
+            ("gemini-api://openai--team~smodel~ctag", "team/model:tag"),
+            ("openai--model-high", "model-high"),
+        ] {
+            let event = UsageEvent::from_openai_responses(raw, &usage, 42);
+            assert_eq!(event.provider, "openai-responses");
+            assert_eq!(event.model, expected);
+        }
+        let long_id = format!("teams{}:tag", ":".repeat(119));
+        let wire = format!("openai--{}", long_id.replace(':', "~c"));
+        assert_eq!(wire.len(), crate::MAX_ROUTING_SLUG_LEN);
+        assert_eq!(
+            UsageEvent::from_openai_responses(wire, &usage, 42).model,
+            long_id
         );
 
         // OpenCode Go bare IDs preserve `-max`/`-high`/`-low` while canonical/legacy prefixes strip cleanly.

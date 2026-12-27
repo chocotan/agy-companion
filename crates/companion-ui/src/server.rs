@@ -16,8 +16,9 @@ use companion_core::protocol::PROTOCOL_VERSION;
 use companion_core::{
     AuthStore, CloudCodeStatus, CodexCredentials, CodexRateLimitsSnapshot, Config, CoreError,
     FileAuthStore, GeminiCredentials, HostPlatform, OllamaBalanceSnapshot, OllamaCredentials,
-    OpenRouterCredentials, ProxyHealthSummary, SecretString, StatsSnapshot,
-    curated_codex_model_presets, curated_model_presets, curated_ollama_model_presets,
+    OpenAiResponsesCredentials, OpenRouterCredentials, ProxyHealthSummary, SecretString,
+    StatsSnapshot, curated_codex_model_presets, curated_model_presets,
+    curated_ollama_model_presets,
 };
 #[cfg(feature = "sqlite")]
 use companion_core::{
@@ -73,6 +74,20 @@ pub(crate) struct LoadedConfigAndAuth {
     pub(crate) codex_auth: LoadedCodexAuth,
     pub(crate) ollama_creds: Option<OllamaCredentials>,
     pub(crate) openrouter_creds: Option<OpenRouterCredentials>,
+    pub(crate) openai_responses_creds: Option<OpenAiResponsesCredentials>,
+}
+
+impl LoadedConfigAndAuth {
+    pub(crate) fn load(path: &Path, store: &dyn AuthStore) -> Result<Self, CoreError> {
+        Ok(Self {
+            cfg: Config::load_or_default(path)?,
+            gemini_creds: store.load_gemini()?,
+            codex_auth: LoadedCodexAuth::load(store)?,
+            ollama_creds: store.load_ollama()?,
+            openrouter_creds: store.load_openrouter()?,
+            openai_responses_creds: store.load_openai_responses()?,
+        })
+    }
 }
 
 pub(crate) struct OpenRouterCatalogSlot {
@@ -219,18 +234,7 @@ impl CompanionUiServer {
         let config_path = self.config_path.clone();
         let auth_store = Arc::clone(&self.auth_store);
         tokio::task::spawn_blocking(move || {
-            let cfg = Config::load_or_default(&config_path)?;
-            let gemini_creds = auth_store.load_gemini()?;
-            let codex_auth = LoadedCodexAuth::load(auth_store.as_ref())?;
-            let ollama_creds = auth_store.load_ollama()?;
-            let openrouter_creds = auth_store.load_openrouter()?;
-            Ok::<_, CoreError>(LoadedConfigAndAuth {
-                cfg,
-                gemini_creds,
-                codex_auth,
-                ollama_creds,
-                openrouter_creds,
-            })
+            LoadedConfigAndAuth::load(&config_path, auth_store.as_ref())
         })
         .await
         .map_err(|err| format!("config/auth load task failed: {err}"))?
@@ -724,17 +728,15 @@ impl CompanionUiServer {
         Some(out)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn build_snapshot_with_session(
         &self,
-        cfg: &Config,
-        gemini_creds: Option<&GeminiCredentials>,
-        codex_auth: Option<&LoadedCodexAuth>,
-        ollama_creds: Option<&OllamaCredentials>,
-        openrouter_creds: Option<&OpenRouterCredentials>,
+        loaded: &LoadedConfigAndAuth,
         integration_override: Option<IntegrationStatus>,
         conversation_id: Option<&str>,
     ) -> SettingsSnapshot {
+        let cfg = &loaded.cfg;
+        let ollama_creds = loaded.ollama_creds.as_ref();
+        let openrouter_creds = loaded.openrouter_creds.as_ref();
         let binary_version = env!("CARGO_PKG_VERSION").to_string();
         let probe_fut = self.probe_proxy(cfg.proxy.port.get(), &binary_version, conversation_id);
         let integration_fut = async {
@@ -810,7 +812,9 @@ impl CompanionUiServer {
         let (codex_usage_limits, codex_login_pending) = if codex_login_pending {
             (None, true)
         } else {
-            let limits = self.read_codex_usage_limits(cfg, codex_auth).await;
+            let limits = self
+                .read_codex_usage_limits(cfg, Some(&loaded.codex_auth))
+                .await;
             let pending = limits.is_some() && self.codex_auth.is_login_pending().await;
             (limits.filter(|_| !pending), pending)
         };
@@ -824,18 +828,19 @@ impl CompanionUiServer {
         let openrouter_key_status = self.read_openrouter_key_status(cfg, openrouter_creds).await;
         #[cfg(not(feature = "sqlite"))]
         let openrouter_key_status: Option<OpenRouterKeyStatusSnapshot> = None;
-        let codex_creds = codex_auth.and_then(|auth| auth.credentials.as_ref());
         let ocgo_snap = self.opencode_go_usage_cache.snapshot();
         let opencode_go_usage =
             (ocgo_snap.usage.is_some() || ocgo_snap.last_failed).then_some(ocgo_snap);
 
         SettingsSnapshot {
-            config: cfg.redacted_with_all_auth(
-                gemini_creds,
-                codex_creds,
-                ollama_creds,
-                openrouter_creds,
-            ),
+            config: cfg
+                .redacted_with_all_auth(
+                    loaded.gemini_creds.as_ref(),
+                    loaded.codex_auth.credentials.as_ref(),
+                    ollama_creds,
+                    openrouter_creds,
+                )
+                .with_openai_responses_auth(loaded.openai_responses_creds.as_ref()),
             binary_version,
             proxy,
             version_skew,

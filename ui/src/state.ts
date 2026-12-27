@@ -121,6 +121,7 @@ export function hasConfiguredByomProvider(
     openCodeGoConfigured ||
     snapshot.config.providers.gemini.api_key_configured ||
     snapshot.config.providers.codex.authenticated ||
+    snapshot.config.providers.openai_responses?.api_key_configured === true ||
     snapshot.config.providers.ollama.api_key_configured ||
     snapshot.config.providers.ollama_local?.enabled === true ||
     snapshot.config.providers.openrouter.api_key_configured
@@ -174,6 +175,7 @@ export function isWriteInFlight(state: AppState, excludeOpenCodeGo = false): boo
     state.updatingIntegration ||
     state.reopenBusy ||
     state.codexBusy ||
+    state.openaiResponsesBusy === true ||
     state.ollamaSaving ||
     state.ollamaClearing ||
     state.ollamaLocalBusy === true ||
@@ -478,6 +480,7 @@ export function createInitialAppState(): AppState {
     advFeedback: null,
     catalogRefreshReminder: null,
 
+    openaiResponsesBusy: false,
     codexBusy: false,
     codexTesting: false,
     codexAuthorizeUrl: null,

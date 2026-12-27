@@ -493,19 +493,43 @@ pub(super) fn assign_ollama_local_placeholder_enums(
             );
         }
     }
+    assign_hashed_slots(
+        admitted_keys,
+        used_enums,
+        OLLAMA_LOCAL_ENUM_START,
+        OLLAMA_LOCAL_ENUM_SPAN,
+    )
+}
+
+pub(super) fn assign_openai_responses_placeholder_enums(
+    models: &[String],
+    used_enums: &HashSet<String>,
+) -> HashMap<String, String> {
+    let available = (1200..1300)
+        .filter(|n| !used_enums.contains(&format!("MODEL_PLACEHOLDER_M{n}")))
+        .count();
+    assign_hashed_slots(
+        models.iter().take(available).cloned().collect(),
+        used_enums,
+        1200,
+        100,
+    )
+}
+
+fn assign_hashed_slots(
+    mut admitted_keys: Vec<String>,
+    used_enums: &HashSet<String>,
+    start: u32,
+    span: u32,
+) -> HashMap<String, String> {
+    // Canonical order keeps probing collisions independent of the configured order.
     admitted_keys.sort();
     admitted_keys.dedup();
-
     let mut used = used_enums.clone();
     let mut assigned = HashMap::with_capacity(admitted_keys.len());
     for key in admitted_keys {
-        let preferred = (fnv1a_64(key.as_bytes()) % u64::from(OLLAMA_LOCAL_ENUM_SPAN)) as u32;
-        if let Some(slot) = claim_range_slot(
-            OLLAMA_LOCAL_ENUM_START,
-            OLLAMA_LOCAL_ENUM_SPAN,
-            preferred,
-            &mut used,
-        ) {
+        let preferred = (fnv1a_64(key.as_bytes()) % u64::from(span)) as u32;
+        if let Some(slot) = claim_range_slot(start, span, preferred, &mut used) {
             assigned.insert(key, slot);
         }
     }
@@ -624,24 +648,12 @@ pub(super) fn assign_opencode_go_placeholder_enums(
             );
         }
     }
-    // Canonical order keeps probing collisions independent of the configured order.
-    admitted_keys.sort();
-    admitted_keys.dedup();
-
-    let mut used = used_enums.clone();
-    let mut assigned = HashMap::with_capacity(admitted_keys.len());
-    for key in admitted_keys {
-        let preferred = (fnv1a_64(key.as_bytes()) % u64::from(OPENCODE_GO_ENUM_SPAN)) as u32;
-        if let Some(slot) = claim_range_slot(
-            OPENCODE_GO_ENUM_START,
-            OPENCODE_GO_ENUM_SPAN,
-            preferred,
-            &mut used,
-        ) {
-            assigned.insert(key, slot);
-        }
-    }
-    assigned
+    assign_hashed_slots(
+        admitted_keys,
+        used_enums,
+        OPENCODE_GO_ENUM_START,
+        OPENCODE_GO_ENUM_SPAN,
+    )
 }
 
 pub(super) fn openrouter_default_thinking_suffix(canonical_id: &str) -> Option<&'static str> {

@@ -36,8 +36,10 @@ impl SqliteUsageSink {
                         )
                     )
                     OR provider IN ('vertex_claude', 'vertex_openai')
-                    OR model LIKE 'MODEL_PLACEHOLDER_M%'
-                    OR (model != '' AND model NOT GLOB '*[^0-9]*')
+                    OR (provider != 'openai-responses' AND (
+                        model LIKE 'MODEL_PLACEHOLDER_M%'
+                        OR (model != '' AND model NOT GLOB '*[^0-9]*')
+                    ))
                 ) OR EXISTS(
                     SELECT 1 FROM observed_models
                     WHERE provider IN ('vertex_claude', 'vertex_openai')
@@ -60,7 +62,7 @@ impl SqliteUsageSink {
                 let mut rewrites = Vec::new();
                 for row in rows {
                     let (provider, raw_model) = row.map_err(|err| self.db_error(err))?;
-                    if provider == "opencode-go" {
+                    if matches!(provider.as_str(), "opencode-go" | "openai-responses") {
                         continue;
                     }
                     if let Some(canonical) = canonicalize_persisted_model(&raw_model) {
@@ -172,8 +174,10 @@ impl SqliteUsageSink {
                 let mut stmt = tx
                     .prepare(
                         "SELECT DISTINCT model FROM usage_events
-                         WHERE model LIKE 'MODEL_PLACEHOLDER_M%'
-                            OR (model != '' AND model NOT GLOB '*[^0-9]*')",
+                         WHERE provider != 'openai-responses' AND (
+                             model LIKE 'MODEL_PLACEHOLDER_M%'
+                             OR (model != '' AND model NOT GLOB '*[^0-9]*')
+                         )",
                     )
                     .map_err(|err| self.db_error(err))?;
                 let rows = stmt
@@ -192,7 +196,7 @@ impl SqliteUsageSink {
                         "UPDATE usage_events
                          SET model = ?1,
                              model_display_name = COALESCE(model_display_name, ?2)
-                         WHERE model = ?3",
+                         WHERE model = ?3 AND provider != 'openai-responses'",
                     )
                     .map_err(|err| self.db_error(err))?;
                 for raw_model in placeholder_models {

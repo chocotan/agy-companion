@@ -156,6 +156,11 @@
     "highlights": [
       {
         "kind": "new",
+        "title": "OpenAI Responses",
+        "detail": "Use an API key with your own endpoint, model list and thinking level in Settings."
+      },
+      {
+        "kind": "new",
         "title": "Live quota checks for agents",
         "detail": "Agents and /lead-worker check live quotas and cooldowns before delegating."
       },

@@ -27,8 +27,7 @@ impl<C> fmt::Debug for PreparedRequestAuth<C> {
 pub struct ResolvedResponsesModel {
     pub upstream_model: String,
     pub canonical_model: String,
-    /// Optional effort override decoded from a model slug (e.g. `"low"`, `"medium"`, `"high"`,
-    /// `"xhigh"`).
+    /// Optional effort override from a model slug or provider configuration.
     pub effort_override: Option<String>,
     /// When `true` (e.g. `RoutingEffort::Off`), suppresses both `"reasoning"` and `"include"`
     /// even when `default_reasoning_when_omitted()` is `true`.
@@ -127,6 +126,11 @@ pub trait ResponsesDialect: Send + Sync {
         session_id: Option<&'a str>,
         force_refresh: bool,
     ) -> BoxFuture<'a, Result<PreparedRequestAuth<Self::AuthContext>, ProviderError>>;
+
+    /// Allow reqwest protocol retries and the adapter's single pre-commit connect retry.
+    fn supports_transport_retries(&self) -> bool {
+        true
+    }
 
     /// Whether `ResponsesAdapter` performs a single `prepare_auth(..., true)` retry on HTTP 401.
     fn supports_auth_refresh_retry(&self) -> bool {

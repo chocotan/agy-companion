@@ -54,6 +54,25 @@ pub fn build_custom_models_config_with_providers(
     )
 }
 
+fn custom_model_entry(port: u16, provider: ProviderId, upstream_model: String) -> CustomModelEntry {
+    let label = if provider == ProviderId::OpenAiResponses {
+        format!("{upstream_model} (OpenAI Responses)")
+    } else {
+        format!("Antigravity Companion ({upstream_model})")
+    };
+    let slug = encode_routing_slug(
+        &CanonicalModelRef {
+            provider,
+            upstream_model,
+        },
+        None,
+    );
+    CustomModelEntry {
+        model_name: format!("gemini-api://http://127.0.0.1:{port}/models/{slug}"),
+        label,
+    }
+}
+
 fn push_unique_model(
     ordered_models: &mut Vec<(ProviderId, String)>,
     provider: ProviderId,
@@ -161,20 +180,7 @@ pub fn build_custom_models_config_with_all_providers_and_local(
 
     let custom_models: Vec<CustomModelEntry> = ordered_models
         .into_iter()
-        .map(|(provider, upstream_model)| {
-            let label = format!("Antigravity Companion ({upstream_model})");
-            let slug = encode_routing_slug(
-                &CanonicalModelRef {
-                    provider,
-                    upstream_model,
-                },
-                None,
-            );
-            CustomModelEntry {
-                model_name: format!("gemini-api://http://127.0.0.1:{port}/models/{slug}"),
-                label,
-            }
-        })
+        .map(|(provider, upstream_model)| custom_model_entry(port, provider, upstream_model))
         .collect();
 
     Ok(ModelsConfigSnippet {
@@ -237,7 +243,7 @@ pub fn run_models(
     } else {
         &[]
     };
-    let snippet = build_custom_models_config_with_all_providers_and_local(
+    let mut snippet = build_custom_models_config_with_all_providers_and_local(
         port,
         &config.providers.gemini.default_model,
         ollama_enabled,
@@ -246,6 +252,19 @@ pub fn run_models(
         openrouter_enabled,
         opencode_go_enabled,
     )?;
+    let responses = config.providers.openai_responses;
+    if !responses.enabled_models.is_empty()
+        && auth_store
+            .load_openai_responses()?
+            .is_some_and(|key| key.matches_base_url(&responses.base_url))
+    {
+        snippet.custom_models_config.custom_models.extend(
+            responses
+                .enabled_models
+                .into_iter()
+                .map(|id| custom_model_entry(port, ProviderId::OpenAiResponses, id)),
+        );
+    }
     let formatted = format_models_output(&snippet, port, json_only)?;
 
     out.write_all(formatted.as_bytes())?;

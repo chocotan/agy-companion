@@ -183,7 +183,13 @@ pub async fn run_doctor(options: DoctorOptions, env: DoctorEnv) -> Result<Doctor
     let (config_path_display, resolved_config_path, loaded_config) =
         checks_runtime::check_config(options.config_override.as_deref(), &mut checks);
 
-    let auth_summary = checks_auth::check_auth_checks(resolved_config_path.as_deref(), &mut checks);
+    let auth_summary = checks_auth::check_auth_checks(
+        resolved_config_path.as_deref(),
+        loaded_config
+            .as_ref()
+            .map(|cfg| cfg.providers.openai_responses.base_url.as_str()),
+        &mut checks,
+    );
 
     let target_port = options
         .port_override

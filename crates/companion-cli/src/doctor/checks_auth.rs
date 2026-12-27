@@ -3,8 +3,9 @@ use std::path::Path;
 use companion_core::fs_safe::{self, FsError};
 use companion_core::{
     AuthStore, CODEX_AUTH_FILENAME, CODEX_REFRESH_LOCK_FILENAME, FileAuthStore,
-    GEMINI_AUTH_FILENAME, MAX_AUTH_FILE_BYTES, OLLAMA_AUTH_FILENAME, OPENCODE_GO_AUTH_FILENAME,
-    OPENROUTER_AUTH_FILENAME, auth_dir_for_config_path,
+    GEMINI_AUTH_FILENAME, MAX_AUTH_FILE_BYTES, OLLAMA_AUTH_FILENAME,
+    OPENAI_RESPONSES_AUTH_FILENAME, OPENCODE_GO_AUTH_FILENAME, OPENROUTER_AUTH_FILENAME,
+    auth_dir_for_config_path,
 };
 
 use super::{CheckStatus, DoctorCheck, current_utc_epoch_ms};
@@ -12,6 +13,7 @@ use super::{CheckStatus, DoctorCheck, current_utc_epoch_ms};
 pub(super) struct AuthSummary {
     pub(super) has_stored_gemini_key: bool,
     pub(super) has_valid_codex_auth: bool,
+    pub(super) has_valid_openai_responses_auth: bool,
     pub(super) has_valid_ollama_auth: bool,
     pub(super) has_valid_openrouter_auth: bool,
     pub(super) has_valid_opencode_go_auth: bool,
@@ -85,10 +87,12 @@ fn inspect_auth_file(auth_dir: &Path, filename: &str, rel_label: &str) -> AuthFi
 
 pub(super) fn check_auth_checks(
     resolved_config_path: Option<&Path>,
+    responses_base_url: Option<&str>,
     checks: &mut Vec<DoctorCheck>,
 ) -> AuthSummary {
     let mut has_stored_gemini_key = false;
     let mut has_valid_codex_auth = false;
+    let mut has_valid_openai_responses_auth = false;
     let mut has_valid_ollama_auth = false;
     let mut has_valid_openrouter_auth = false;
     let mut has_valid_opencode_go_auth = false;
@@ -409,6 +413,11 @@ pub(super) fn check_auth_checks(
                         OPENROUTER_AUTH_FILENAME,
                         "auth/openrouter.json",
                     );
+                    let responses_insp = inspect_auth_file(
+                        &auth_dir,
+                        OPENAI_RESPONSES_AUTH_FILENAME,
+                        "auth/openai-responses.json",
+                    );
                     let opencode_go_insp = inspect_auth_file(
                         &auth_dir,
                         OPENCODE_GO_AUTH_FILENAME,
@@ -422,6 +431,7 @@ pub(super) fn check_auth_checks(
                     for (label, insp) in [
                         ("auth/gemini.json", &gemini_insp),
                         ("auth/codex.json", &codex_insp),
+                        ("auth/openai-responses.json", &responses_insp),
                         ("auth/.codex-refresh.lock", &lock_insp),
                         ("auth/ollama.json", &ollama_insp),
                         ("auth/openrouter.json", &openrouter_insp),
@@ -714,6 +724,43 @@ pub(super) fn check_auth_checks(
                         }
                     }
 
+                    let (status, message) = match responses_insp {
+                        AuthFileInspection::Missing => (
+                            CheckStatus::Pass,
+                            "OpenAI Responses credentials file not present".into(),
+                        ),
+                        AuthFileInspection::Rejected { file_err, .. } => {
+                            (CheckStatus::Fail, file_err)
+                        }
+                        AuthFileInspection::Present { .. } => {
+                            match FileAuthStore::for_config_path(config_path)
+                                .and_then(|store| store.load_openai_responses())
+                            {
+                                Ok(Some(key))
+                                    if responses_base_url
+                                        .is_some_and(|url| key.matches_base_url(url)) =>
+                                {
+                                    has_valid_openai_responses_auth = true;
+                                    (CheckStatus::Pass, "OpenAI Responses key matches the configured endpoint (auth/openai-responses.json)".into())
+                                }
+                                Ok(Some(_)) => (
+                                    CheckStatus::Warn,
+                                    "Re-enter the OpenAI Responses key for this endpoint".into(),
+                                ),
+                                Ok(None) => {
+                                    (CheckStatus::Pass, "No active OpenAI Responses key".into())
+                                }
+                                Err(err) => (CheckStatus::Fail, err.to_string()),
+                            }
+                        }
+                    };
+                    checks.push(DoctorCheck {
+                        name: "auth_openai_responses".into(),
+                        status,
+                        critical: true,
+                        message,
+                    });
+
                     // OpenCode Go credentials check
                     match opencode_go_insp {
                         AuthFileInspection::Missing => {
@@ -776,6 +823,7 @@ pub(super) fn check_auth_checks(
     AuthSummary {
         has_stored_gemini_key,
         has_valid_codex_auth,
+        has_valid_openai_responses_auth,
         has_valid_ollama_auth,
         has_valid_openrouter_auth,
         has_valid_opencode_go_auth,

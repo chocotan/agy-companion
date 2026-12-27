@@ -13,6 +13,12 @@ fn provider_id_wire_and_db_mappings() {
             "openai-codex",
             &["openai-codex", "codex"][..],
         ),
+        (
+            ProviderId::OpenAiResponses,
+            "openai",
+            "openai-responses",
+            &["openai-responses"][..],
+        ),
         (ProviderId::Ollama, "ollama", "ollama", &["ollama"][..]),
         (
             ProviderId::OllamaLocal,
@@ -58,7 +64,7 @@ fn provider_id_wire_and_db_mappings() {
     ] {
         assert_eq!(ProviderId::from_wire_prefix(unknown), None);
     }
-    for unknown_db in ["", "or", "ocgo", "Gemini", "anthropic"] {
+    for unknown_db in ["", "or", "ocgo", "openai", "Gemini", "anthropic"] {
         assert_eq!(ProviderId::from_db_provider(unknown_db), None);
     }
 }
@@ -234,6 +240,12 @@ fn roundtrip_bijectivity_across_all_providers_and_efforts() {
             Some(RoutingEffort::Max),
             "ocgo--qwen4~emax",
         ),
+        (
+            ProviderId::OpenAiResponses,
+            "team/model:tag",
+            None,
+            "openai--team~smodel~ctag",
+        ),
         (ProviderId::Gemini, "foo~bar", None, "gemini--foo~0bar"),
         (
             ProviderId::Gemini,
@@ -291,6 +303,19 @@ fn shared_domain_parity_and_max_slug_len_boundary() {
         let escaped = format!("or--{}", bad_or.replace('/', "~s").replace(':', "~c"));
         assert!(parse_routing_slug(&escaped).is_err());
     }
+
+    for bad in [
+        "openai--foo~s.~sbar",
+        "openai--foo~0bar",
+        "openai--bad@id",
+        &format!("openai--{}", "x".repeat(129)),
+    ] {
+        assert!(parse_routing_slug(bad).is_err(), "{bad}");
+    }
+    assert_eq!(
+        parse_routing_slug("gpt-6.2-sol").unwrap().target.provider,
+        ProviderId::OpenAiCodex
+    );
 
     let too_long_ocgo = "a".repeat(97);
     for bad_ocgo in ["Upper", "-leading-dash", "", &too_long_ocgo] {

@@ -8,7 +8,7 @@ use crate::ProxyState;
 use crate::activity::TelemetryProvider;
 
 use super::status::{
-    build_antigravity_status, build_codex_status, build_gemini_status, build_ollama_local_status,
+    build_antigravity_status, build_api_key_status, build_codex_status, build_ollama_local_status,
     build_ollama_status, build_opencode_go_status, build_openrouter_status,
 };
 use super::types::ProviderStatusEntry;
@@ -285,13 +285,21 @@ pub(crate) async fn collect_providers(
         providers.insert("ollama-local".to_string(), entry);
     }
 
-    // 7. Gemini AI Studio BYOM
-    let gemini_err = state
-        .stats()
-        .provider_error_snapshot_at(TelemetryProvider::Gemini, now_ms);
-    if active.has_configured_api_key || include_unconfigured {
-        let entry = build_gemini_status(active.has_configured_api_key, &gemini_err);
-        providers.insert("gemini".to_string(), entry);
+    // API-key providers without a separate quota API.
+    for (provider, configured) in [
+        (TelemetryProvider::Gemini, active.has_configured_api_key),
+        (
+            TelemetryProvider::OpenAiResponses,
+            active.configured_openai_responses().await.is_some(),
+        ),
+    ] {
+        if configured || include_unconfigured {
+            let error = state.stats().provider_error_snapshot_at(provider, now_ms);
+            providers.insert(
+                provider.as_str().to_string(),
+                build_api_key_status(configured, &error),
+            );
+        }
     }
 
     providers

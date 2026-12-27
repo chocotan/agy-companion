@@ -91,7 +91,7 @@ pub(super) async fn proxy_gemini_handler(
             | RoutingSlugError::EmptyUpstreamModel
             | RoutingSlugError::InvalidUpstreamModel(_),
         ) => {
-            let msg = "unsupported model: only Gemini 3.8+ and Gemini 4+, supported OpenAI Codex, Ollama, Ollama Local, OpenRouter, or OpenCode Go models are supported (unset GOOGLE_GEMINI_BASE_URL to reach Gemini API directly)";
+            let msg = "unsupported model: only Gemini 3.8+ and Gemini 4+, supported OpenAI Codex, OpenAI Responses, Ollama, Ollama Local, OpenRouter, or OpenCode Go models are supported (unset GOOGLE_GEMINI_BASE_URL to reach Gemini API directly)";
             #[cfg(feature = "dev-debug")]
             if let Some(session) = debug_session {
                 session.emit_early_json_error(StatusCode::BAD_REQUEST, msg, msg);
@@ -151,6 +151,24 @@ pub(super) async fn proxy_gemini_handler(
             (
                 Arc::clone(codex),
                 UsageOrigin::CodexProxy,
+                None,
+                path_and_query.to_string(),
+            )
+        }
+        ProviderId::OpenAiResponses => {
+            let Some(provider) = active.openai_responses_provider.as_ref() else {
+                let msg = "No OpenAI Responses models enabled — add a model in Antigravity Companion settings";
+                #[cfg(feature = "dev-debug")]
+                if let Some(mut session) = debug_session {
+                    session.set_provider(UsageOrigin::OpenAiResponsesProxy.provider());
+                    session.set_model(Some(routed.target.upstream_model));
+                    session.emit_early_json_error(StatusCode::BAD_REQUEST, msg, msg);
+                }
+                return json_error_response(StatusCode::BAD_REQUEST, msg);
+            };
+            (
+                Arc::clone(provider) as Arc<dyn companion_providers::ProviderAdapter>,
+                UsageOrigin::OpenAiResponsesProxy,
                 None,
                 path_and_query.to_string(),
             )
@@ -247,6 +265,7 @@ pub(super) async fn proxy_gemini_handler(
     let telemetry_provider = match routed.target.provider {
         ProviderId::Gemini => TelemetryProvider::Gemini,
         ProviderId::OpenAiCodex => TelemetryProvider::OpenAiCodex,
+        ProviderId::OpenAiResponses => TelemetryProvider::OpenAiResponses,
         ProviderId::Ollama => TelemetryProvider::Ollama,
         ProviderId::OllamaLocal => TelemetryProvider::OllamaLocal,
         ProviderId::OpenRouter => TelemetryProvider::OpenRouter,
@@ -261,9 +280,10 @@ pub(super) async fn proxy_gemini_handler(
         ProviderId::Gemini | ProviderId::OpenAiCodex | ProviderId::Ollama => {
             companion_core::canonicalize_model_id(&concrete_upstream)
         }
-        ProviderId::OllamaLocal | ProviderId::OpenRouter | ProviderId::OpenCodeGo => {
-            concrete_upstream.into_owned()
-        }
+        ProviderId::OpenAiResponses
+        | ProviderId::OllamaLocal
+        | ProviderId::OpenRouter
+        | ProviderId::OpenCodeGo => concrete_upstream.into_owned(),
     };
 
     #[cfg(feature = "dev-debug")]

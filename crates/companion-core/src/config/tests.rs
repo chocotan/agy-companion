@@ -336,6 +336,7 @@ fn apply_patch_is_transactional_trims_host_and_rolls_back_on_error() {
         }),
         providers: Some(ProvidersConfigPatch {
             opencode_go: None,
+            openai_responses: None,
             gemini: Some(GeminiConfigPatch {
                 base_url: Some("  https://generativelanguage.googleapis.com/v1beta  ".to_string()),
                 default_model: Some("  gemini-5-pro  ".to_string()),
@@ -372,6 +373,7 @@ fn apply_patch_is_transactional_trims_host_and_rolls_back_on_error() {
             cloudcode: None,
             providers: Some(ProvidersConfigPatch {
                 opencode_go: None,
+                openai_responses: None,
                 gemini: Some(GeminiConfigPatch {
                     timeout_secs: Some(0),
                     ..Default::default()
@@ -1576,6 +1578,7 @@ fn apply_patch_updates_enabled_models_and_launcher_auto_start_transactionally() 
     cfg.apply_patch(ConfigPatch {
         providers: Some(ProvidersConfigPatch {
             opencode_go: None,
+            openai_responses: None,
             gemini: Some(GeminiConfigPatch {
                 enabled_models: Some(vec![
                     "  gemini-4-argon  ".to_string(),
@@ -1603,6 +1606,7 @@ fn apply_patch_updates_enabled_models_and_launcher_auto_start_transactionally() 
     cfg.apply_patch(ConfigPatch {
         providers: Some(ProvidersConfigPatch {
             opencode_go: None,
+            openai_responses: None,
             gemini: Some(GeminiConfigPatch {
                 enabled_models: Some(Vec::new()),
                 ..Default::default()
@@ -1625,6 +1629,7 @@ fn apply_patch_updates_enabled_models_and_launcher_auto_start_transactionally() 
         .apply_patch(ConfigPatch {
             providers: Some(ProvidersConfigPatch {
                 opencode_go: None,
+                openai_responses: None,
                 gemini: Some(GeminiConfigPatch {
                     enabled_models: Some(vec!["gemini-2.5-pro".to_string()]),
                     ..Default::default()
@@ -1711,6 +1716,7 @@ fn codex_config_defaults_additive_v1_load_validation_and_transactional_patch() {
         providers: Some(ProvidersConfigPatch {
             opencode_go: None,
             gemini: None,
+            openai_responses: None,
             codex: Some(CodexConfigPatch {
                 base_url: Some("  http://127.0.0.1:18080/codex  ".to_string()),
                 default_model: Some("  gpt-6.2-astra  ".to_string()),
@@ -1745,6 +1751,7 @@ fn codex_config_defaults_additive_v1_load_validation_and_transactional_patch() {
                     timeout_secs: Some(300),
                     ..Default::default()
                 }),
+                openai_responses: None,
                 codex: Some(CodexConfigPatch {
                     enabled_models: Some(vec!["gemini-4-carbon".to_string()]),
                     ..Default::default()
@@ -1855,6 +1862,7 @@ fn ollama_config_defaults_additive_v1_load_validation_and_transactional_patch() 
             opencode_go: None,
             gemini: None,
             codex: None,
+            openai_responses: None,
             ollama: Some(OllamaConfigPatch {
                 base_url: Some("  http://127.0.0.1:11434  ".to_string()),
                 default_model: Some("  gpt-oss:120b  ".to_string()),
@@ -1889,6 +1897,7 @@ fn ollama_config_defaults_additive_v1_load_validation_and_transactional_patch() 
                     ..Default::default()
                 }),
                 codex: None,
+                openai_responses: None,
                 ollama: Some(OllamaConfigPatch {
                     enabled_models: Some(vec!["gemini-4-carbon".to_string()]),
                     ..Default::default()
@@ -2077,6 +2086,172 @@ fn openrouter_config_defaults_default_omission_pause_validation_and_transactiona
         cfg, before,
         "failed openrouter patch must roll back completely"
     );
+}
+
+#[test]
+fn openai_responses_patch_and_redaction_follow_the_active_endpoint() {
+    let patch = |changes| ConfigPatch {
+        providers: Some(ProvidersConfigPatch {
+            openai_responses: Some(changes),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut cfg = Config::default();
+    let creds = crate::OpenAiResponsesCredentials::parse(
+        "sk-demo-not-disclosed-abcd",
+        "https://api.openai.com/v1",
+    )
+    .unwrap();
+    let public = |cfg: &Config, auth| {
+        serde_json::to_value(
+            cfg.redacted_with_all_auth(None, None, None, None)
+                .with_openai_responses_auth(auth),
+        )
+        .unwrap()["providers"]
+            .clone()
+    };
+    assert!(public(&cfg, None).get("openai_responses").is_none());
+    assert_eq!(
+        public(&cfg, Some(&creds))["openai_responses"],
+        serde_json::json!({
+            "base_url":"https://api.openai.com/v1", "enabled_models":[], "thinking_level":"auto",
+            "timeout_secs":900, "api_key_configured": true, "api_key_hint":"sk-d...abcd"
+        })
+    );
+    for level in ["auto", "none", "minimal", "low", "medium", "high", "xhigh"] {
+        let parsed: crate::OpenAiThinkingLevel =
+            serde_json::from_value(serde_json::json!(level)).unwrap();
+        assert_eq!(parsed.as_str(), level);
+        assert_eq!(serde_json::to_value(parsed).unwrap(), level);
+    }
+    cfg.apply_patch(patch(OpenAiResponsesConfigPatch {
+        base_url: Some("  http://127.0.0.1:8080/api/v1/responses/  ".into()),
+        enabled_models: Some(vec![
+            " test-high ".into(),
+            "team/model:tag".into(),
+            "test-high".into(),
+        ]),
+        thinking_level: Some(OpenAiThinkingLevel::None),
+        timeout_secs: Some(60),
+    }))
+    .unwrap();
+    assert_eq!(
+        public(&cfg, Some(&creds))["openai_responses"],
+        serde_json::json!({
+            "base_url":"http://127.0.0.1:8080/api/v1", "enabled_models":["test-high", "team/model:tag"],
+            "thinking_level":"none", "timeout_secs":60, "api_key_configured":false, "api_key_hint":null
+        })
+    );
+    let mut hundred: Vec<String> = (0..100).map(|n| format!("model-{n}")).collect();
+    hundred.push("model-0".into());
+    cfg.apply_patch(patch(OpenAiResponsesConfigPatch {
+        enabled_models: Some(hundred.clone()),
+        ..Default::default()
+    }))
+    .unwrap();
+    assert_eq!(cfg.providers.openai_responses.enabled_models.len(), 100);
+    hundred.push("model-100".into());
+    let before = cfg.clone();
+    for changes in [
+        OpenAiResponsesConfigPatch {
+            enabled_models: Some(hundred),
+            ..Default::default()
+        },
+        OpenAiResponsesConfigPatch {
+            base_url: Some("https:///responses".into()),
+            ..Default::default()
+        },
+        OpenAiResponsesConfigPatch {
+            timeout_secs: Some(0),
+            enabled_models: Some(vec![]),
+            ..Default::default()
+        },
+    ] {
+        assert!(cfg.apply_patch(patch(changes)).is_err());
+        assert_eq!(cfg, before);
+    }
+    cfg.apply_patch(patch(OpenAiResponsesConfigPatch {
+        enabled_models: Some(vec![]),
+        ..Default::default()
+    }))
+    .unwrap();
+    assert!(cfg.providers.openai_responses.enabled_models.is_empty());
+    assert_eq!(cfg.providers.openai_responses.timeout_secs, 60);
+}
+
+#[test]
+fn openai_responses_file_settings_normalize_and_reject_unsafe_input() {
+    let load = |settings| {
+        let raw = serde_json::json!({"providers": {"openai_responses": settings}});
+        Config::from_json_str(&raw.to_string(), Path::new("config.json"))
+    };
+    let default = load(serde_json::json!({})).unwrap();
+    assert!(
+        serde_json::to_value(default).unwrap()["providers"]
+            .get("openai_responses")
+            .is_none()
+    );
+    let cfg = load(serde_json::json!({
+        "base_url": "https://gateway.example/deploy/v1/responses/",
+        "enabled_models": ["team/Model_v1.2:tag", "gpt-6.2-sol", "team/Model_v1.2:tag"],
+        "thinking_level": "xhigh", "api_key": "never-save-this"
+    }))
+    .unwrap();
+    let saved = serde_json::to_value(cfg).unwrap();
+    assert_eq!(
+        saved["providers"]["openai_responses"],
+        serde_json::json!({
+            "base_url": "https://gateway.example/deploy/v1",
+            "enabled_models": ["team/Model_v1.2:tag", "gpt-6.2-sol"],
+            "thinking_level": "xhigh", "timeout_secs": 900
+        })
+    );
+    for url in [
+        "https://",
+        "http://gateway.example/v1",
+        "https://user@example.org/v1",
+        "https://example.org/%2e%2e/responses",
+        "https://example.org/v1?key=secret",
+        "https://example.org/v1#frag",
+        "https://example.org/v1/responses/responses",
+    ] {
+        assert!(
+            matches!(
+                load(serde_json::json!({"base_url":url})),
+                Err(CoreError::InvalidBaseUrl { .. })
+            ),
+            "{url}"
+        );
+    }
+    for id in [
+        "",
+        "a/../b",
+        "a/./b",
+        "a//b",
+        "a/",
+        "/a",
+        "a%b",
+        "a~eb",
+        "a b",
+        "a\nb",
+        "模型",
+        &"a".repeat(129),
+        &format!("a{}b", ":".repeat(126)),
+    ] {
+        assert!(
+            matches!(
+                load(serde_json::json!({"enabled_models":[id]})),
+                Err(CoreError::InvalidModel { .. })
+            ),
+            "{id:?}"
+        );
+    }
+    assert!(load(serde_json::json!({"thinking_level": "max"})).is_err());
+    assert!(matches!(
+        load(serde_json::json!({"timeout_secs": 0})),
+        Err(CoreError::InvalidTimeout)
+    ));
 }
 
 #[test]
